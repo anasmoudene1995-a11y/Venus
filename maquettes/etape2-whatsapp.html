@@ -1,0 +1,1526 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VENUS — Étape 2 : Synchronisation WhatsApp</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --sidebar-bg: #3C5C37;
+      --sidebar-surface: #2F4B2B;
+      --sidebar-border: #4D6F47;
+      --sidebar-text: #F4EFE6;
+      --badge-bg: #2B4427;
+      --badge-text: #F4EFE6;
+
+      --canvas-bg: #F5F0E6;
+      --card-bg: #FCF9F3;
+      --card-subtle: #EDE5D6;
+      --card-border: #E4DAC9;
+      --ink: #1C1A17;
+      --ink-muted: #6E675C;
+      --accent: #24211D;
+      --accent-soft: #EDE5D6;
+      --accent-ink: #3D3830;
+    }
+
+    body {
+      background-color: var(--canvas-bg);
+      color: var(--ink);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      margin: 0;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(90, 105, 85, 0.35);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="antialiased">
+  <div id="app" class="min-h-screen flex flex-col md:flex-row">
+    <!-- Left Sidebar (validée Étape 1) -->
+    <aside
+      class="w-full md:w-72 shrink-0 flex flex-col border-b md:border-b-0 md:border-r"
+      style="background-color: var(--sidebar-bg); color: var(--sidebar-text); border-color: var(--sidebar-border);"
+    >
+      <div
+        data-zone="Logo VENUS"
+        class="px-5 pt-6 pb-5 border-b flex flex-col items-center cursor-pointer"
+        style="border-color: var(--sidebar-border);"
+        onclick="goHome()"
+        title="Revenir au Journal clinique"
+      >
+        <img id="brand-logo" alt="VENUS" class="w-40 h-auto select-none" />
+      </div>
+
+      <div data-zone="Recherche malades" class="px-3.5 pt-3.5 pb-2">
+        <div class="relative">
+          <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 opacity-70" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="11" cy="11" r="8"></circle>
+            <path d="m21 21-4.3-4.3"></path>
+          </svg>
+          <input
+            id="search-input"
+            type="text"
+            placeholder="Rechercher un malade…"
+            oninput="handleSearch(this.value)"
+            class="w-full rounded-lg pl-9 pr-3 py-2 text-xs outline-none border"
+            style="background-color: var(--sidebar-surface); border-color: var(--sidebar-border); color: var(--sidebar-text);"
+          />
+        </div>
+      </div>
+
+      <div data-zone="Barre latérale — Services" class="px-4 pt-2 pb-1 flex items-center justify-between text-xs font-semibold tracking-wide uppercase opacity-75">
+        <span>Services</span>
+        <button type="button" onclick="goHome()" class="text-xs font-medium normal-case underline-offset-2 hover:underline cursor-pointer">
+          Accueil
+        </button>
+      </div>
+
+      <nav id="services-nav" data-zone="Barre latérale — Services" class="flex-1 overflow-y-auto px-2.5 pb-3 space-y-1"></nav>
+
+      <div
+        data-zone="Pied de barre latérale"
+        class="px-4 py-3 border-t flex items-center justify-between gap-2 text-xs"
+        style="border-color: var(--sidebar-border);"
+      >
+        <div class="min-w-0">
+          <div class="font-semibold truncate">Dr MOUDENE Anas</div>
+          <div class="opacity-75 truncate">Anesthésiste-Réanimateur</div>
+        </div>
+        <button
+          type="button"
+          class="rounded-md px-2.5 py-1.5 text-xs font-medium border cursor-pointer shrink-0 hover:opacity-90"
+          style="background-color: var(--sidebar-surface); border-color: var(--sidebar-border); color: var(--sidebar-text);"
+        >
+          Verrouiller
+        </button>
+      </div>
+    </aside>
+
+    <!-- Right Main Workspace -->
+    <div class="flex-1 min-w-0 flex flex-col">
+      <main id="main-workspace" data-zone="Interface principale (Beige)" class="flex-1 p-6 md:p-8 max-w-6xl w-full mx-auto pb-24"></main>
+    </div>
+  </div>
+
+  <!-- Mode Banner -->
+  <div
+    id="postit-mode-banner"
+    class="hidden fixed top-3 right-4 z-40 rounded-full px-3.5 py-1.5 text-xs font-medium shadow-md border flex items-center gap-2"
+    style="background-color: #FFF8DC; border-color: #D4B96A; color: #2A2210;"
+  >
+    <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+    <span>Mode Post-it actif : cliquez n’importe où sur la maquette pour poser un commentaire</span>
+  </div>
+
+  <div id="postits-layer" class="fixed inset-0 pointer-events-none z-40"></div>
+
+  <div
+    id="postit-drawer"
+    class="hidden fixed bottom-16 right-4 z-50 w-80 max-w-[92vw] max-h-96 flex flex-col rounded-2xl border shadow-2xl overflow-hidden"
+    style="background-color: #FCF9F3; border-color: #D4B96A; color: #1C1A17;"
+  >
+    <div class="px-4 py-2.5 border-b flex items-center justify-between" style="background-color: #FFF8DC; border-color: #E6D59A;">
+      <span class="text-xs font-bold" style="color: #2A2210;">Vos commentaires (<span id="drawer-count">0</span>)</span>
+      <button type="button" onclick="toggleDrawer(false)" class="text-xs font-semibold hover:underline cursor-pointer" style="color: #5C4B1B;">Fermer</button>
+    </div>
+    <div id="drawer-list" class="p-3 space-y-2 overflow-y-auto text-xs"></div>
+  </div>
+
+  <!-- Floating Post-it Toolbar -->
+  <div
+    id="postit-toolbar"
+    class="fixed bottom-4 right-4 z-50 rounded-2xl border shadow-xl px-2.5 py-2 flex flex-wrap items-center gap-2"
+    style="background-color: #FCF9F3; border-color: #D6CBB8; color: #1C1A17;"
+  >
+    <div class="flex rounded-xl p-0.5 border" style="background-color: #EDE5D6; border-color: #DDD2BE;">
+      <button type="button" id="btn-mode-nav" onclick="setInteractionMode('nav')" class="rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors">
+        Navigation
+      </button>
+      <button type="button" id="btn-mode-postit" onclick="setInteractionMode('postit')" class="rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors">
+        Poser un post-it
+      </button>
+    </div>
+
+    <button
+      type="button"
+      onclick="toggleDrawer()"
+      class="rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer hover:opacity-85"
+      style="background-color: #FFF8DC; border-color: #D4B96A; color: #2A2210;"
+    >
+      Post-its (<span id="postit-count" class="tabular-nums">0</span>)
+    </button>
+
+    <button
+      type="button"
+      id="btn-copy-comments"
+      onclick="copyAllComments()"
+      class="rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90"
+      style="background-color: #24211D; color: #FCF9F3;"
+    >
+      Copier mes commentaires
+    </button>
+
+    <button
+      type="button"
+      onclick="clearAllPostits()"
+      class="rounded-xl border px-2.5 py-1.5 text-xs font-medium cursor-pointer hover:bg-red-50 text-red-700"
+      style="border-color: #DFD5C3;"
+    >
+      Tout effacer
+    </button>
+  </div>
+
+  <script>
+    const LOGO_BEIGE = "data:image/png;base64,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";
+    document.getElementById('brand-logo').src = LOGO_BEIGE;
+
+    const SERVICES = [
+      {
+        id: 'urgences',
+        name: 'Urgences',
+        subtitle: '4 Salles',
+        rooms: ['Salle 1', 'Salle 2', 'Salle 3', 'Salle 4'],
+        icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>',
+        patients: [
+          { id: 'u1', bed: 'Salle 1', name: 'HADJALI Sofiane', age: 42, sex: 'H', status: 'critique', dx: 'Polytraumatisme — bilan entrée en cours', alert: 'Lactates 4,6 mmol/L', time: 'Il y a 18 min', vitals: 'FC 118 · PAM 64 · SpO2 93%', updateNote: 'Remplissage cristalloïdes 1000 mL en cours, TDM corps entier programmé.' },
+          { id: 'u2', bed: 'Salle 2', name: 'LEFEBVRE Nadia', age: 58, sex: 'F', status: 'vigilance', dx: 'Douleur thoracique atypique', alert: 'Troponine 48 ng/L', time: 'Il y a 42 min', vitals: 'FC 92 · PAM 88 · SpO2 97%', updateNote: 'ECG sans sus-décalage ST, 2e dosage troponine à H3.' },
+          { id: 'u3', bed: 'Salle 3', name: 'MERCIER Paul', age: 29, sex: 'H', status: 'stable', dx: 'Colique néphrétique fébrile', alert: null, time: 'Il y a 1 h 15', vitals: 'FC 84 · PAM 90 · T° 38,4°C', updateNote: 'Antalgie IV + antibiothérapie probabiliste débutée après ECBU.' }
+        ]
+      },
+      {
+        id: 'reanimation',
+        name: 'Réanimation',
+        subtitle: '5 Box',
+        rooms: ['Box 1', 'Box 2', 'Box 3', 'Box 4', 'Box 5'],
+        icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>',
+        patients: [
+          { id: 'r1', bed: 'Box 1', name: 'BENALI Karim', age: 64, sex: 'H', status: 'critique', dx: 'Choc septique pulmonaire · Noradrénaline', alert: 'K+ 6,2 mmol/L', time: 'Il y a 25 min', vitals: 'FC 94 · PAM 68 · SpO2 96% · FiO2 45%', updateNote: 'Sevrage noradrénaline à 0,08 µg/kg/min. Correction hyperkaliémie (Gluconate Ca + Insuline-G30%).' },
+          { id: 'r2', bed: 'Box 2', name: 'BERNARD Lucas', age: 38, sex: 'H', status: 'critique', dx: 'Volet costal + déglobulisation', alert: 'Hb 6,8 g/dL', time: 'Il y a 1 h 05', vitals: 'FC 114 · PAM 71 · SpO2 94% · VNI', updateNote: 'Transfusion de 2 CGR en cours + Acide tranexamique 1 g IVL.' },
+          { id: 'r3', bed: 'Box 3', name: 'TOURE Aminata', age: 51, sex: 'F', status: 'vigilance', dx: 'SDRA modéré en VSAI', alert: 'PaO2/FiO2 165', time: 'Il y a 2 h 10', vitals: 'FC 88 · PAM 78 · SpO2 95% · AI 10 PEP 8', updateNote: 'Bonne tolérance de la ventilation spontanée, bilan hydrique négatif visé.' },
+          { id: 'r4', bed: 'Box 4', name: 'GIRARD Henri', age: 74, sex: 'H', status: 'stable', dx: 'Sevrage respiratoire J4', alert: null, time: 'Il y a 3 h 30', vitals: 'FC 76 · PAM 82 · SpO2 98% · AA', updateNote: 'Extubé ce matin sans encombre, kinésithérapie respiratoire efficace.' }
+        ]
+      },
+      {
+        id: 'etage1',
+        name: 'Étage 1',
+        subtitle: 'Chambres 11 à 18',
+        rooms: ['Chambre 11','Chambre 12','Chambre 13','Chambre 14','Chambre 15','Chambre 16','Chambre 17','Chambre 18'],
+        icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-4h6v4"/></svg>',
+        patients: [
+          { id: 'e1-1', bed: 'Chambre 12', name: 'ROUSSEAU Monique', age: 67, sex: 'F', status: 'stable', dx: 'Post-op J2 prothèse de hanche', alert: null, time: 'Aujourd’hui 09:15', vitals: 'FC 72 · PAM 84 · EVA 2/10', updateNote: 'Premier lever au fauteuil réussi, cicatrice propre.' },
+          { id: 'e1-2', bed: 'Chambre 15', name: 'KHELIFI Youssef', age: 49, sex: 'H', status: 'vigilance', dx: 'Post-op colectomie droite', alert: 'CRP 132 mg/L', time: 'Aujourd’hui 08:40', vitals: 'FC 96 · PAM 80 · T° 38,1°C', updateNote: 'Fébricule post-op J3, contrôle TDM demandé.' }
+        ]
+      },
+      {
+        id: 'etage2',
+        name: 'Étage 2',
+        subtitle: 'Chambres 21 à 28',
+        rooms: ['Chambre 21','Chambre 22','Chambre 23','Chambre 24','Chambre 25','Chambre 26','Chambre 27','Chambre 28'],
+        icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 21h18M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16M9 9h2m4 0h2m-8 4h2m4 0h2"/></svg>',
+        patients: [
+          { id: 'e2-1', bed: 'Chambre 22', name: 'LAMBERT Suzanne', age: 79, sex: 'F', status: 'vigilance', dx: 'Décompensation cardiaque', alert: 'Créat 162 µmol/L', time: 'Aujourd’hui 08:10', vitals: 'FC 82 · PAM 76 · Diurèse 60 mL/h', updateNote: 'Réponse diurétique satisfaisante sous Furosémide IV.' },
+          { id: 'e2-2', bed: 'Chambre 26', name: 'PETIT Antoine', age: 61, sex: 'H', status: 'stable', dx: 'Bilan pré-opératoire programmé', alert: null, time: 'Hier 18:20', vitals: 'FC 68 · PAM 90 · ASA II', updateNote: 'Consultation pré-anesthésique validée.' }
+        ]
+      },
+      {
+        id: 'usi',
+        name: 'USI',
+        subtitle: 'Unité de soins intensifs',
+        rooms: ['Box 1', 'Box 2', 'Box 3', 'Box 4'],
+        icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12h6M12 9v6"/></svg>',
+        patients: [
+          { id: 'usi1', bed: 'Box 1', name: 'MOREAU Claire', age: 71, sex: 'F', status: 'stable', dx: 'Post-op RVA biologique J2', alert: 'Troponine en baisse', time: 'Aujourd’hui 10:05', vitals: 'FC 76 · PAM 86 · SpO2 98% · O2 2L', updateNote: 'Drains taris, ablation envisagée cet après-midi.' },
+          { id: 'usi2', bed: 'Box 2', name: 'DUPUIS Marc', age: 66, sex: 'H', status: 'vigilance', dx: 'Pancréatite aiguë stade E', alert: 'Lipase 480 UI/L', time: 'Aujourd’hui 07:50', vitals: 'FC 98 · PAM 75 · Diurèse 45 mL/h', updateNote: 'Hydratation adaptée, douleur contrôlée sous PCA Morphine.' }
+        ]
+      },
+      {
+        id: 'maternite',
+        name: 'Maternité',
+        subtitle: 'Obstétrique & Salle de naissance',
+        rooms: ['Chambre 1', 'Chambre 2', 'Chambre 3', 'Chambre 4'],
+        icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/></svg>',
+        patients: [
+          { id: 'm1', bed: 'Chambre 1', name: 'AMARI Salima', age: 31, sex: 'F', status: 'vigilance', dx: 'Pré-éclampsie modérée — surveillance', alert: 'Plq 112 G/L', time: 'Aujourd’hui 09:45', vitals: 'FC 84 · PA 146/92 · ROT normaux', updateNote: 'Nicardipine orale poursuivie, bilan toutes les 12 h.' },
+          { id: 'm2', bed: 'Chambre 2', name: 'FAURE Camille', age: 27, sex: 'F', status: 'stable', dx: 'Post-césarienne sous rachianesthésie J1', alert: null, time: 'Aujourd’hui 08:00', vitals: 'FC 74 · PAM 82 · EVA 1/10', updateNote: 'Suites simples, reprise transit normale.' }
+        ]
+      }
+    ];
+
+    const WHATSAPP_QUEUE = [
+      {
+        id: 'wa-1',
+        fileType: 'PDF',
+        filename: 'Bilan_Benali_1512_08h15.pdf',
+        sender: 'Interne Garde Réa (+212 6 12 •• •• 44)',
+        caption: 'Bilan du matin Box 1 Benali',
+        receivedAt: 'Aujourd’hui 08:22',
+        sampledAt: '2026-12-15T08:15',
+        detectedName: 'BENALI Karim',
+        matchedServiceId: 'reanimation',
+        matchedPatientId: 'r1',
+        createNewMode: false,
+        newLastName: 'BENALI',
+        newFirstName: 'Karim',
+        newSex: 'H',
+        newAge: '64',
+        newServiceId: 'reanimation',
+        newBed: 'Box 1',
+        newDx: '',
+        rawExcerpt: 'LABORATOIRE CENTRAL - CH\nPatient : M. BENALI Karim (Box 1)\nPrelevement : 15/12/2026 08:15\nKaliemie : 6,3 mmol/L\nCreatinine : 208 umol/L\nCRP : 68 mg/L\nLactates arteriels : 1,3 mmol/L\nHemoglobine : 10,5 g/dL\nPlaquettes : 182 G/L',
+        values: [
+          { code: 'k', name: 'Kaliémie (K+)', value: '6.3', unit: 'mmol/L', flag: 'critical_high', norm: '3.5 – 4.8', converted: false },
+          { code: 'creat', name: 'Créatininémie', value: '208', unit: 'µmol/L', flag: 'high', norm: '62 – 106', converted: false },
+          { code: 'crp', name: 'CRP', value: '68', unit: 'mg/L', flag: 'high', norm: '0 – 5', converted: false },
+          { code: 'lactates', name: 'Lactates artériels', value: '1.3', unit: 'mmol/L', flag: 'normal', norm: '0.5 – 2.0', converted: false },
+          { code: 'hb', name: 'Hémoglobine', value: '10.5', unit: 'g/dL', flag: 'low', norm: '13.0 – 17.5', converted: false },
+          { code: 'plq', name: 'Plaquettes', value: '182', unit: 'G/L', flag: 'normal', norm: '150 – 400', converted: false }
+        ]
+      },
+      {
+        id: 'wa-2',
+        fileType: 'Image',
+        filename: 'Photo_GDS_ElAmrani.jpg',
+        sender: 'Dr Idrissi Urgences (+212 6 55 •• •• 19)',
+        caption: 'GDS entrée Salle 4 Mme El Amrani Salma',
+        receivedAt: 'Aujourd’hui 10:04',
+        sampledAt: '2026-12-15T10:00',
+        detectedName: 'EL AMRANI Salma',
+        matchedServiceId: null,
+        matchedPatientId: '',
+        createNewMode: true,
+        newLastName: 'EL AMRANI',
+        newFirstName: 'Salma',
+        newSex: 'F',
+        newAge: '47',
+        newServiceId: 'urgences',
+        newBed: 'Salle 4',
+        newDx: 'Détresse respiratoire aiguë aux Urgences',
+        rawExcerpt: 'GAZ DU SANG ARTERIEL (Photo OCR)\nPatient : Mme EL AMRANI Salma\nDate : 15/12/2026 10:00\npH : 7,26\nPaCO2 : 52 mmHg\nPaO2 : 62 mmHg\nHCO3- : 21,4 mmol/L\nLactates : 4,4 mmol/L\nHb : 92 g/L (converti -> 9,2 g/dL)',
+        values: [
+          { code: 'ph', name: 'pH artériel', value: '7.26', unit: '', flag: 'critical_low', norm: '7.35 – 7.45', converted: false },
+          { code: 'paco2', name: 'PaCO2', value: '52', unit: 'mmHg', flag: 'high', norm: '35 – 45', converted: false },
+          { code: 'pao2', name: 'PaO2', value: '62', unit: 'mmHg', flag: 'low', norm: '80 – 100', converted: false },
+          { code: 'hco3', name: 'Bicarbonates (HCO3-)', value: '21.4', unit: 'mmol/L', flag: 'low', norm: '22 – 26', converted: false },
+          { code: 'lactates', name: 'Lactates artériels', value: '4.4', unit: 'mmol/L', flag: 'critical_high', norm: '0.5 – 2.0', converted: false },
+          { code: 'hb', name: 'Hémoglobine', value: '9.2', unit: 'g/dL', flag: 'low', norm: '12.0 – 16.0', converted: true }
+        ]
+      }
+    ];
+
+    const state = {
+      view: 'whatsapp', // 'home' | 'whatsapp' | 'patient'
+      selectedQueueId: 'wa-1',
+      queue: JSON.parse(JSON.stringify(WHATSAPP_QUEUE)),
+      expandedServices: new Set(['reanimation', 'urgences']),
+      selectedServiceId: null,
+      selectedPatientId: null,
+      searchQuery: '',
+      notifOpen: false,
+      showRawText: false,
+      toastMessage: null,
+      waSession: {
+        waStep: 'qr', // 'qr' | 'select_chats' | 'ready'
+        accountLabel: 'Dr MOUDENE Anas (Votre WhatsApp)',
+        capturePdf: true,
+        captureImages: true,
+        ignoreChatText: true,
+        groups: [
+          { id: 'g1', name: 'Groupe Réa & Gardes', type: 'Groupe', members: 18, enabled: true },
+          { id: 'g2', name: 'Bilans Labo Urgences / USI', type: 'Groupe', members: 12, enabled: true },
+          { id: 'g3', name: 'Messages à moi-même (Transferts directs)', type: 'Discussion privée', members: 1, enabled: false },
+          { id: 'g4', name: 'Staff Anesthésie & Maternité', type: 'Groupe', members: 9, enabled: false }
+        ]
+      }
+    };
+
+    function toggleWaGroup(groupId) {
+      state.waSession.groups = state.waSession.groups.map((g) =>
+        g.id === groupId ? { ...g, enabled: !g.enabled } : g
+      );
+      renderWorkspace();
+    }
+
+    function simulateQrLinked() {
+      state.waSession.waStep = 'select_chats';
+      showToast('WhatsApp connecté ! Choisissez maintenant les discussions qui envoient les bilans.');
+    }
+
+    function activateSelectedChats() {
+      const count = state.waSession.groups.filter((g) => g.enabled).length;
+      if (count === 0) {
+        alert('Sélectionnez au moins une discussion ou un groupe.');
+        return;
+      }
+      state.waSession.waStep = 'ready';
+      showToast(`Synchronisation activée sur ${count} discussion(s).`);
+    }
+
+    function disconnectWhatsApp() {
+      state.waSession.waStep = 'qr';
+      renderWorkspace();
+    }
+
+    function showToast(msg) {
+      state.toastMessage = msg;
+      renderWorkspace();
+      setTimeout(() => {
+        if (state.toastMessage === msg) {
+          state.toastMessage = null;
+          renderWorkspace();
+        }
+      }, 3500);
+    }
+
+    function toggleService(serviceId) {
+      if (state.expandedServices.has(serviceId)) {
+        state.expandedServices.delete(serviceId);
+      } else {
+        state.expandedServices.add(serviceId);
+      }
+      state.selectedServiceId = serviceId;
+      renderSidebar();
+    }
+
+    function selectPatient(serviceId, patientId) {
+      state.expandedServices.add(serviceId);
+      state.selectedServiceId = serviceId;
+      state.selectedPatientId = patientId;
+      state.view = 'patient';
+      state.notifOpen = false;
+      renderSidebar();
+      renderWorkspace();
+    }
+
+    function goHome() {
+      state.view = 'home';
+      state.selectedPatientId = null;
+      state.selectedServiceId = null;
+      renderSidebar();
+      renderWorkspace();
+    }
+
+    function openWhatsAppSync() {
+      state.view = 'whatsapp';
+      state.notifOpen = false;
+      renderSidebar();
+      renderWorkspace();
+    }
+
+    function handleSearch(q) {
+      state.searchQuery = q.trim().toLowerCase();
+      if (state.searchQuery) {
+        SERVICES.forEach((srv) => {
+          const matches = srv.patients.some((p) =>
+            (p.name + ' ' + p.bed + ' ' + p.dx).toLowerCase().includes(state.searchQuery)
+          );
+          if (matches) state.expandedServices.add(srv.id);
+        });
+      }
+      renderSidebar();
+    }
+
+    function toggleNotifs(e) {
+      if (e) e.stopPropagation();
+      state.notifOpen = !state.notifOpen;
+      renderWorkspace();
+    }
+
+    function statusDotHtml(status) {
+      if (status === 'critique') return '<span class="w-2 h-2 rounded-full bg-red-500 shrink-0"></span>';
+      if (status === 'vigilance') return '<span class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>';
+      return '<span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>';
+    }
+
+    function flagBadgeHtml(flag) {
+      if (flag === 'critical_high' || flag === 'critical_low') {
+        return `<span class="rounded px-1.5 py-0.5 text-xs font-bold bg-red-600 text-white">${flag === 'critical_high' ? 'CRITIQUE ↑↑' : 'CRITIQUE ↓↓'}</span>`;
+      }
+      if (flag === 'high' || flag === 'low') {
+        return `<span class="rounded px-1.5 py-0.5 text-xs font-semibold bg-amber-500/20 text-amber-900">${flag === 'high' ? 'Haut ↑' : 'Bas ↓'}</span>`;
+      }
+      return `<span class="rounded px-1.5 py-0.5 text-xs font-medium" style="background-color: var(--card-subtle); color: var(--ink-muted);">Normal</span>`;
+    }
+
+    function allPatientsFlat() {
+      const list = [];
+      SERVICES.forEach((s) => {
+        s.patients.forEach((p) => list.push({ service: s, patient: p }));
+      });
+      return list;
+    }
+
+    function renderSidebar() {
+      const nav = document.getElementById('services-nav');
+      const q = state.searchQuery;
+
+      nav.innerHTML = SERVICES.map((srv) => {
+        const filtered = q
+          ? srv.patients.filter((p) => (p.name + ' ' + p.bed + ' ' + p.dx).toLowerCase().includes(q))
+          : srv.patients;
+
+        const isExpanded = state.expandedServices.has(srv.id);
+        const subList = isExpanded
+          ? `
+            <div class="mt-1 ml-3 pl-2.5 border-l space-y-1 py-1" style="border-color: var(--sidebar-border);">
+              ${
+                filtered.length === 0
+                  ? '<div class="px-2 py-1.5 text-xs opacity-70">Aucun malade</div>'
+                  : filtered
+                      .map((p) => {
+                        const active = state.view === 'patient' && state.selectedPatientId === p.id;
+                        return `
+                          <button
+                            type="button"
+                            onclick="selectPatient('${srv.id}', '${p.id}')"
+                            class="w-full text-left rounded-lg px-2.5 py-2 transition-colors cursor-pointer flex items-center justify-between gap-2"
+                            style="background-color: ${active ? 'var(--sidebar-surface)' : 'transparent'}; border: 1px solid ${active ? 'var(--sidebar-border)' : 'transparent'};"
+                          >
+                            <div class="min-w-0">
+                              <div class="flex items-center gap-1.5 text-xs font-semibold truncate">
+                                ${statusDotHtml(p.status)}
+                                <span class="truncate">${p.name}</span>
+                              </div>
+                              <div class="text-xs opacity-75 truncate pl-3.5 tabular-nums">${p.bed} · ${p.age} ans</div>
+                            </div>
+                          </button>
+                        `;
+                      })
+                      .join('')
+              }
+            </div>
+          `
+          : '';
+
+        return `
+          <div data-zone="Service : ${srv.name}">
+            <button
+              type="button"
+              onclick="toggleService('${srv.id}')"
+              class="w-full rounded-lg px-3 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+              style="background-color: ${isExpanded ? 'var(--sidebar-surface)' : 'transparent'};"
+            >
+              <span class="flex items-center gap-2.5 min-w-0">
+                <span class="opacity-85 shrink-0">${srv.icon}</span>
+                <span class="min-w-0">
+                  <span class="block text-sm font-semibold truncate">${srv.name}</span>
+                  ${['urgences', 'reanimation', 'etage1', 'etage2', 'usi'].includes(srv.id) ? `<span class="block text-xs opacity-75 truncate">${srv.subtitle}</span>` : ''}
+                </span>
+              </span>
+              <span class="flex items-center gap-2 shrink-0">
+                <span class="tabular-nums rounded-full px-2 py-0.5 text-xs font-semibold" style="background-color: var(--badge-bg); color: var(--badge-text);">
+                  ${srv.patients.length}
+                </span>
+                <svg class="w-4 h-4 opacity-80 transition-transform duration-150 ${isExpanded ? 'rotate-90' : ''}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path d="m9 18 6-6-6-6"/>
+                </svg>
+              </span>
+            </button>
+            ${subList}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function getActiveQueueItem() {
+      return state.queue.find((q) => q.id === state.selectedQueueId) || state.queue[0] || null;
+    }
+
+    function selectQueueItem(id) {
+      state.selectedQueueId = id;
+      state.showRawText = false;
+      renderWorkspace();
+    }
+
+    function setMatchPatient(queueId, patientId) {
+      const item = state.queue.find((q) => q.id === queueId);
+      if (!item) return;
+      if (patientId === '__new__') {
+        item.createNewMode = true;
+        item.matchedPatientId = '';
+      } else {
+        item.createNewMode = false;
+        item.matchedPatientId = patientId;
+        const found = allPatientsFlat().find((x) => x.patient.id === patientId);
+        if (found) item.matchedServiceId = found.service.id;
+      }
+      renderWorkspace();
+    }
+
+    function updateNewPatientField(queueId, field, value) {
+      const item = state.queue.find((q) => q.id === queueId);
+      if (!item) return;
+      item[field] = value;
+      if (field === 'newServiceId') {
+        const srv = SERVICES.find((s) => s.id === value);
+        if (srv && srv.rooms.length > 0) item.newBed = srv.rooms[0];
+        renderWorkspace();
+      }
+    }
+
+    function updateQueueValue(queueId, idx, val) {
+      const item = state.queue.find((q) => q.id === queueId);
+      if (!item || !item.values[idx]) return;
+      item.values[idx].value = val;
+    }
+
+    function validateQueueItem(queueId) {
+      const item = state.queue.find((q) => q.id === queueId);
+      if (!item) return;
+
+      let targetName = '';
+      let targetLocation = '';
+
+      if (item.createNewMode) {
+        if (!item.newLastName.trim() || !item.newFirstName.trim()) {
+          alert('Veuillez renseigner le nom et le prénom du nouveau malade.');
+          return;
+        }
+        const srv = SERVICES.find((s) => s.id === item.newServiceId);
+        if (!srv) return;
+        const newId = 'new-' + Date.now();
+        const hasCrit = item.values.some((v) => v.flag.startsWith('critical'));
+        const critVal = item.values.find((v) => v.flag.startsWith('critical'));
+        srv.patients.unshift({
+          id: newId,
+          bed: item.newBed,
+          name: `${item.newLastName.trim().toUpperCase()} ${item.newFirstName.trim()}`,
+          age: Number(item.newAge) || 45,
+          sex: item.newSex,
+          status: hasCrit ? 'critique' : 'vigilance',
+          dx: item.newDx || 'Admis via bilan WhatsApp',
+          alert: critVal ? `${critVal.name} ${critVal.value} ${critVal.unit}` : null,
+          time: 'À l’instant',
+          vitals: 'Constantes à saisir',
+          updateNote: `Nouveau malade créé et bilan ${item.fileType} (${item.values.length} paramètres) intégré depuis WhatsApp.`
+        });
+        state.expandedServices.add(srv.id);
+        targetName = `${item.newLastName.trim().toUpperCase()} ${item.newFirstName.trim()}`;
+        targetLocation = `${srv.name} · ${item.newBed}`;
+      } else {
+        const found = allPatientsFlat().find((x) => x.patient.id === item.matchedPatientId);
+        if (!found) {
+          alert('Sélectionnez un malade existant ou choisissez « + Créer un nouveau malade ».');
+          return;
+        }
+        targetName = found.patient.name;
+        targetLocation = `${found.service.name} · ${found.patient.bed}`;
+        found.patient.time = 'À l’instant';
+        found.patient.updateNote = `Nouveau bilan ${item.fileType} validé depuis WhatsApp (${item.values.length} paramètres).`;
+        const critVal = item.values.find((v) => v.flag.startsWith('critical'));
+        if (critVal) {
+          found.patient.status = 'critique';
+          found.patient.alert = `${critVal.name.split(' ')[0]} ${critVal.value} ${critVal.unit}`;
+        }
+      }
+
+      state.queue = state.queue.filter((q) => q.id !== queueId);
+      state.selectedQueueId = state.queue[0]?.id || null;
+      renderSidebar();
+      showToast(`Bilan enregistré dans le dossier de ${targetName} (${targetLocation}).`);
+    }
+
+    function rejectQueueItem(queueId) {
+      const item = state.queue.find((q) => q.id === queueId);
+      if (!item) return;
+      state.queue = state.queue.filter((q) => q.id !== queueId);
+      state.selectedQueueId = state.queue[0]?.id || null;
+      showToast(`Message ${item.filename} retiré de la file.`);
+    }
+
+    function simulateIncomingWhatsApp() {
+      const n = state.queue.length + 1;
+      const newItem = {
+        id: 'wa-sim-' + Date.now(),
+        fileType: 'PDF',
+        filename: `Bilan_Moreau_Controle_${n}.pdf`,
+        sender: 'Labo Central (+212 6 00 •• •• 88)',
+        caption: 'Contrôle iono + NFS Box 1 USI',
+        receivedAt: 'À l’instant',
+        sampledAt: '2026-12-15T11:30',
+        detectedName: 'MOREAU Claire',
+        matchedServiceId: 'usi',
+        matchedPatientId: 'usi1',
+        createNewMode: false,
+        newLastName: 'MOREAU',
+        newFirstName: 'Claire',
+        newSex: 'F',
+        newAge: '71',
+        newServiceId: 'usi',
+        newBed: 'Box 1',
+        newDx: '',
+        rawExcerpt: 'LABORATOIRE CENTRAL\nPatient : Mme MOREAU Claire (USI Box 1)\nHemoglobine : 9,8 g/dL\nPlaquettes : 178 G/L\nKaliemie : 4,1 mmol/L\nCreatinine : 70 umol/L',
+        values: [
+          { code: 'hb', name: 'Hémoglobine', value: '9.8', unit: 'g/dL', flag: 'low', norm: '12.0 – 16.0', converted: false },
+          { code: 'plq', name: 'Plaquettes', value: '178', unit: 'G/L', flag: 'normal', norm: '150 – 400', converted: false },
+          { code: 'k', name: 'Kaliémie (K+)', value: '4.1', unit: 'mmol/L', flag: 'normal', norm: '3.5 – 4.8', converted: false },
+          { code: 'creat', name: 'Créatininémie', value: '70', unit: 'µmol/L', flag: 'normal', norm: '44 – 88', converted: false }
+        ]
+      };
+      state.queue.unshift(newItem);
+      state.selectedQueueId = newItem.id;
+      showToast('Nouveau bilan PDF reçu depuis WhatsApp et pré-analysé.');
+    }
+
+    function renderTopHeaderBar() {
+      const alerts = [];
+      SERVICES.forEach((s) => s.patients.forEach((p) => { if (p.alert) alerts.push({ service: s, patient: p }); }));
+      const pendingCount = state.queue.length;
+
+      return `
+        <div data-zone="En-tête d'accueil" class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h1 class="text-2xl font-bold tracking-tight">Bonjour Dr ANAS</h1>
+            ${
+              state.view !== 'home'
+                ? `<button type="button" onclick="goHome()" class="text-xs font-semibold underline-offset-2 hover:underline cursor-pointer" style="color: var(--ink-muted);">← Retour au Journal clinique</button>`
+                : ''
+            }
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <!-- 2 buttons on the left -->
+            <div class="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onclick="alert('Formulaire Nouveau malade (étape dédiée)')"
+                class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer transition-colors"
+                style="background-color: var(--accent); color: #FBF8F2;"
+              >
+                + Nouveau malade
+              </button>
+              <button
+                type="button"
+                onclick="openWhatsAppSync()"
+                class="inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer transition-colors"
+                style="background-color: ${state.view === 'whatsapp' ? 'var(--accent)' : 'var(--card-bg)'}; border-color: ${state.view === 'whatsapp' ? 'var(--accent)' : 'var(--card-border)'}; color: ${state.view === 'whatsapp' ? '#FBF8F2' : 'var(--ink)'};"
+              >
+                <span class="w-2 h-2 rounded-full ${state.waSession.waStep === 'qr' ? 'bg-amber-400' : 'bg-emerald-500'} shrink-0"></span>
+                <span>${state.waSession.waStep === 'qr' ? 'Synchro WhatsApp · À connecter' : 'Agent WhatsApp · Sync auto'}</span>
+                ${
+                  state.waSession.waStep === 'ready'
+                    ? `<span class="rounded-full px-2 py-0.5 text-xs tabular-nums font-bold" style="background-color: ${state.view === 'whatsapp' ? 'rgba(255,255,255,0.18)' : 'var(--card-subtle)'}; color: ${state.view === 'whatsapp' ? '#FBF8F2' : 'var(--ink)'};">${pendingCount} à valider</span>`
+                    : ''
+                }
+              </button>
+            </div>
+
+            <!-- Notifications button alone on far right -->
+            <div class="relative" data-zone="Bouton Notifications / Alertes">
+              <button
+                type="button"
+                onclick="toggleNotifs(event)"
+                class="inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer transition-colors hover:opacity-85"
+                style="background-color: var(--card-bg); border-color: ${state.notifOpen ? 'var(--accent)' : 'var(--card-border)'}; color: var(--ink);"
+              >
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                </svg>
+                <span>Alertes biologiques</span>
+                <span class="tabular-nums rounded-full px-2 py-0.5 text-xs font-bold bg-red-600 text-white">
+                  ${alerts.length}
+                </span>
+              </button>
+
+              ${
+                state.notifOpen
+                  ? `
+                    <div class="absolute right-0 mt-2 w-96 max-w-[90vw] rounded-2xl border shadow-2xl overflow-hidden z-30" style="background-color: var(--card-bg); border-color: var(--card-border);">
+                      <div class="px-4 py-3 border-b flex items-center justify-between" style="background-color: var(--card-subtle); border-color: var(--card-border);">
+                        <span class="text-xs font-bold">Alertes biologiques actives (${alerts.length})</span>
+                        <button type="button" onclick="toggleNotifs(event)" class="text-xs underline cursor-pointer" style="color: var(--ink-muted);">Fermer</button>
+                      </div>
+                      <div class="max-h-80 overflow-y-auto divide-y" style="border-color: var(--card-border);">
+                        ${alerts.map(({ service, patient }) => `
+                          <button type="button" onclick="selectPatient('${service.id}', '${patient.id}')" class="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:opacity-85" style="border-color: var(--card-border);">
+                            <div class="min-w-0">
+                              <div class="text-xs font-semibold truncate">${patient.name}</div>
+                              <div class="text-xs truncate" style="color: var(--ink-muted);">${service.name} · ${patient.bed}</div>
+                            </div>
+                            <span class="text-xs font-bold tabular-nums shrink-0 ${patient.status === 'critique' ? 'text-red-600' : 'text-amber-700'}">${patient.alert}</span>
+                          </button>
+                        `).join('')}
+                      </div>
+                    </div>
+                  `
+                  : ''
+              }
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderWhatsAppView() {
+      const step = state.waSession.waStep;
+
+      // ÉTAPE 1 DU FLUX WHATSAPP : Afficher d'abord le QR code
+      if (step === 'qr') {
+        return `
+          <section data-zone="Connexion QR WhatsApp" class="max-w-2xl mx-auto rounded-2xl border p-6 md:p-8 space-y-6" style="background-color: var(--card-bg); border-color: var(--card-border);">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-lg font-bold tracking-tight">Connecter votre WhatsApp à VENUS</h2>
+                <p class="text-xs mt-1" style="color: var(--ink-muted);">
+                  Scannez ce QR code avec votre téléphone pour autoriser la réception locale des bilans sur ce PC.
+                </p>
+              </div>
+              <span class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold bg-amber-500/20 text-amber-900">
+                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                En attente de scan
+              </span>
+            </div>
+
+            <div class="rounded-2xl border p-6 flex flex-col sm:flex-row items-center gap-6" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+              <div class="w-44 h-44 rounded-2xl bg-white p-3 border shrink-0 flex items-center justify-center shadow-sm" style="border-color: var(--card-border);">
+                <svg viewBox="0 0 100 100" class="w-full h-full" fill="#1C1A17">
+                  <rect x="4" y="4" width="28" height="28" rx="3"/><rect x="10" y="10" width="16" height="16" fill="#fff"/><rect x="14" y="14" width="8" height="8"/>
+                  <rect x="68" y="4" width="28" height="28" rx="3"/><rect x="74" y="10" width="16" height="16" fill="#fff"/><rect x="78" y="14" width="8" height="8"/>
+                  <rect x="4" y="68" width="28" height="28" rx="3"/><rect x="10" y="74" width="16" height="16" fill="#fff"/><rect x="14" y="78" width="8" height="8"/>
+                  <rect x="40" y="8" width="6" height="6"/><rect x="52" y="8" width="6" height="12"/><rect x="40" y="20" width="12" height="6"/>
+                  <rect x="8" y="42" width="12" height="6"/><rect x="26" y="40" width="6" height="14"/><rect x="38" y="38" width="14" height="6"/>
+                  <rect x="44" y="48" width="10" height="10"/><rect x="60" y="40" width="8" height="16"/><rect x="74" y="42" width="18" height="6"/>
+                  <rect x="40" y="66" width="8" height="8"/><rect x="54" y="66" width="12" height="6"/><rect x="72" y="68" width="8" height="14"/>
+                  <rect x="84" y="68" width="10" height="6"/><rect x="42" y="82" width="16" height="10"/><rect x="66" y="86" width="26" height="6"/>
+                </svg>
+              </div>
+
+              <div class="space-y-3 text-xs">
+                <div class="font-bold text-sm">Étapes sur votre téléphone :</div>
+                <ol class="list-decimal list-inside space-y-1.5" style="color: var(--ink-muted);">
+                  <li>Ouvrez <strong>WhatsApp</strong> sur votre smartphone</li>
+                  <li>Touchez <strong>Appareils connectés</strong> → <strong>Connecter un appareil</strong></li>
+                  <li>Visez ce QR code avec votre caméra</li>
+                </ol>
+                <div class="rounded-lg px-3 py-2 text-xs" style="background-color: var(--card-subtle); color: var(--ink-muted);">
+                  Connexion 100 % locale sur votre poste Windows · Aucun serveur externe.
+                </div>
+              </div>
+            </div>
+
+            <div class="flex justify-end">
+              <button
+                type="button"
+                onclick="simulateQrLinked()"
+                class="rounded-xl px-4 py-2.5 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90"
+                style="background-color: var(--accent); color: #FBF8F2;"
+              >
+                Simuler scan QR réussi →
+              </button>
+            </div>
+          </section>
+        `;
+      }
+
+      // ÉTAPE 2 DU FLUX WHATSAPP : Une fois connecté, choisir les discussions fournisseuses de bilans
+      if (step === 'select_chats') {
+        const activeCount = state.waSession.groups.filter((g) => g.enabled).length;
+        return `
+          <section data-zone="Sélection des discussions WhatsApp" class="max-w-3xl mx-auto rounded-2xl border p-6 space-y-5" style="background-color: var(--card-bg); border-color: var(--card-border);">
+            <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b" style="border-color: var(--card-border);">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold bg-emerald-600/12 text-emerald-800">
+                    <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
+                    Connecté
+                  </span>
+                  <span class="text-xs font-semibold" style="color: var(--ink-muted);">${state.waSession.accountLabel}</span>
+                </div>
+                <h2 class="text-lg font-bold tracking-tight mt-1.5">
+                  Choisissez les discussions fournisseuses de bilans biologiques
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onclick="disconnectWhatsApp()"
+                class="rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer hover:opacity-85"
+                style="background-color: var(--canvas-bg); border-color: var(--card-border); color: var(--ink-muted);"
+              >
+                Déconnecter
+              </button>
+            </div>
+
+            <div class="space-y-2">
+              ${state.waSession.groups.map((g) => `
+                <label class="flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs cursor-pointer transition-colors" style="background-color: ${g.enabled ? 'var(--card-subtle)' : 'var(--canvas-bg)'}; border-color: ${g.enabled ? 'var(--accent)' : 'var(--card-border)'};">
+                  <span class="flex items-center gap-3 min-w-0">
+                    <input type="checkbox" ${g.enabled ? 'checked' : ''} onchange="toggleWaGroup('${g.id}')" class="rounded cursor-pointer" />
+                    <span class="min-w-0">
+                      <span class="block text-sm font-semibold truncate">${g.name}</span>
+                      <span class="block" style="color: var(--ink-muted);">${g.type}${g.members > 1 ? ` · ${g.members} participants` : ''}</span>
+                    </span>
+                  </span>
+                  <span class="rounded-full px-2.5 py-1 text-xs font-semibold shrink-0" style="background-color: var(--card-bg); color: var(--ink);">
+                    ${g.enabled ? 'Sélectionnée' : 'Ignorée'}
+                  </span>
+                </label>
+              `).join('')}
+            </div>
+
+            <div class="rounded-xl border p-3.5 space-y-1.5 text-xs" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+              <div class="font-bold">Types de fichiers surveillés dans ces discussions :</div>
+              <div class="flex flex-wrap gap-4 pt-1">
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked /> <span><strong>PDF</strong> de laboratoire</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked /> <span><strong>Images / Photos</strong> (OCR)</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked /> <span>Ignorer les messages texte simples</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <span class="text-xs" style="color: var(--ink-muted);">
+                ${activeCount} discussion(s) sélectionnée(s)
+              </span>
+              <button
+                type="button"
+                onclick="activateSelectedChats()"
+                class="rounded-xl px-5 py-2.5 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90"
+                style="background-color: var(--accent); color: #FBF8F2;"
+              >
+                Valider et ouvrir la file de réception →
+              </button>
+            </div>
+          </section>
+        `;
+      }
+
+      // ÉTAPE 3 DU FLUX WHATSAPP : File de réception à valider
+      const item = getActiveQueueItem();
+      const patientsFlat = allPatientsFlat();
+      const activeCount = state.waSession.groups.filter((g) => g.enabled).length;
+
+      const topControlsHtml = `
+        <div data-zone="Barre de contrôle WhatsApp" class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold bg-emerald-600/12 text-emerald-800">
+              <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
+              Connecté (${activeCount} discussion${activeCount > 1 ? 's' : ''} active${activeCount > 1 ? 's' : ''})
+            </span>
+            <button
+              type="button"
+              onclick="state.waSession.waStep='select_chats'; renderWorkspace();"
+              class="rounded-xl border px-3 py-1.5 font-semibold cursor-pointer hover:opacity-85"
+              style="background-color: var(--card-bg); border-color: var(--card-border); color: var(--ink);"
+            >
+              Changer les discussions
+            </button>
+            <button
+              type="button"
+              onclick="disconnectWhatsApp()"
+              class="rounded-xl border px-3 py-1.5 font-medium cursor-pointer hover:opacity-85"
+              style="background-color: var(--card-bg); border-color: var(--card-border); color: var(--ink-muted);"
+            >
+              Déconnecter
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onclick="simulateIncomingWhatsApp()"
+            class="rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer hover:opacity-85"
+            style="background-color: var(--card-bg); border-color: var(--card-border); color: var(--ink);"
+          >
+            + Simuler réception d’un bilan WhatsApp
+          </button>
+        </div>
+      `;
+
+      if (state.queue.length === 0 || !item) {
+        return `
+          ${topControlsHtml}
+          <div class="rounded-2xl border border-dashed p-10 text-center space-y-3" style="background-color: var(--card-bg); border-color: var(--card-border);">
+            <div class="text-base font-bold">Tous les bilans WhatsApp ont été traités</div>
+            <p class="text-xs" style="color: var(--ink-muted);">
+              Les prochains PDF et images envoyés dans vos discussions sélectionnées apparaîtront automatiquement ici.
+            </p>
+            <button type="button" onclick="simulateIncomingWhatsApp()" class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FBF8F2;">
+              + Simuler un nouvel envoi WhatsApp
+            </button>
+          </div>
+        `;
+      }
+
+      const matchedSrv = SERVICES.find((s) => s.id === item.matchedServiceId);
+      const matchedPat = matchedSrv ? matchedSrv.patients.find((p) => p.id === item.matchedPatientId) : null;
+      const newSrvObj = SERVICES.find((s) => s.id === item.newServiceId) || SERVICES[0];
+
+      return `
+        ${topControlsHtml}
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <!-- Left column: Incoming Queue List -->
+          <div data-zone="File de réception WhatsApp" class="lg:col-span-4 space-y-2.5">
+            <div class="text-xs font-bold uppercase tracking-wider px-1" style="color: var(--ink-muted);">
+              Messages reçus (${state.queue.length})
+            </div>
+
+            ${state.queue.map((qItem) => {
+              const active = qItem.id === item.id;
+              const isRecognized = Boolean(qItem.matchedPatientId) && !qItem.createNewMode;
+              return `
+                <button
+                  type="button"
+                  onclick="selectQueueItem('${qItem.id}')"
+                  class="w-full rounded-2xl border p-3.5 text-left cursor-pointer transition-all space-y-2"
+                  style="background-color: var(--card-bg); border-color: ${active ? 'var(--accent)' : 'var(--card-border)'}; box-shadow: ${active ? '0 0 0 1px var(--accent)' : 'none'};"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="rounded-md px-2 py-0.5 text-xs font-bold" style="background-color: var(--card-subtle); color: var(--ink);">
+                      ${qItem.fileType}
+                    </span>
+                    <span class="text-xs tabular-nums" style="color: var(--ink-muted);">${qItem.receivedAt}</span>
+                  </div>
+
+                  <div class="font-bold text-xs truncate">${qItem.filename}</div>
+                  <div class="text-xs truncate" style="color: var(--ink-muted);">${qItem.sender}</div>
+
+                  <div>
+                    ${
+                      isRecognized
+                        ? `<span class="inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold bg-emerald-600/12 text-emerald-800">Malade reconnu · ${qItem.detectedName}</span>`
+                        : `<span class="inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold bg-amber-500/20 text-amber-900">Nouveau malade · ${qItem.detectedName}</span>`
+                    }
+                  </div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- Right column: Auto-match / New Patient + Extracted Values Verification -->
+          <div data-zone="Vérification & Extraction WhatsApp" class="lg:col-span-8 rounded-2xl border p-5 space-y-5" style="background-color: var(--card-bg); border-color: var(--card-border);">
+            <!-- Identification & Patient Assignment Block -->
+            <div data-zone="Attribution du malade (existant ou nouveau)" class="rounded-xl border p-4 space-y-3" style="background-color: var(--card-subtle); border-color: var(--card-border);">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div class="text-xs font-bold uppercase tracking-wider" style="color: var(--ink-muted);">
+                    Attribution au dossier malade
+                  </div>
+                  <div class="text-xs mt-0.5" style="color: var(--ink);">
+                    Identité détectée sur le bilan : <strong>${item.detectedName}</strong> · Légende : « ${item.caption} »
+                  </div>
+                </div>
+                ${
+                  matchedPat && !item.createNewMode
+                    ? `<span class="rounded-full px-3 py-1 text-xs font-semibold bg-emerald-600/15 text-emerald-900">Présent dans VENUS (${matchedSrv.name} · ${matchedPat.bed})</span>`
+                    : `<span class="rounded-full px-3 py-1 text-xs font-semibold bg-amber-500/20 text-amber-900">Absent de la base — Choisir ou créer</span>`
+                }
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <select
+                  onchange="setMatchPatient('${item.id}', this.value)"
+                  class="flex-1 min-w-[220px] rounded-xl border px-3 py-2 text-xs font-medium"
+                  style="background-color: var(--card-bg); border-color: var(--card-border);"
+                >
+                  <option value="">— Associer à un malade existant —</option>
+                  ${patientsFlat.map(({ service, patient }) => `
+                    <option value="${patient.id}" ${!item.createNewMode && item.matchedPatientId === patient.id ? 'selected' : ''}>
+                      ${service.name} · ${patient.bed} — ${patient.name} (${patient.age} ans)
+                    </option>
+                  `).join('')}
+                  <option value="__new__" ${item.createNewMode ? 'selected' : ''}>+ Ajouter comme nouveau malade…</option>
+                </select>
+
+                <button
+                  type="button"
+                  onclick="setMatchPatient('${item.id}', '__new__')"
+                  class="rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer"
+                  style="background-color: ${item.createNewMode ? 'var(--accent)' : 'var(--card-bg)'}; border-color: ${item.createNewMode ? 'var(--accent)' : 'var(--card-border)'}; color: ${item.createNewMode ? '#FBF8F2' : 'var(--ink)'};"
+                >
+                  + Nouveau malade
+                </button>
+              </div>
+
+              ${
+                item.createNewMode
+                  ? `
+                    <div class="rounded-xl border p-3.5 space-y-3 mt-2" style="background-color: var(--card-bg); border-color: var(--card-border);">
+                      <div class="text-xs font-bold">Création rapide du nouveau malade (pré-remplie depuis le bilan)</div>
+                      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                        <div>
+                          <label class="block mb-1" style="color: var(--ink-muted);">Nom *</label>
+                          <input type="text" value="${item.newLastName}" oninput="updateNewPatientField('${item.id}', 'newLastName', this.value)" class="w-full rounded-lg border px-2.5 py-1.5 uppercase" style="border-color: var(--card-border); background-color: var(--canvas-bg);" />
+                        </div>
+                        <div>
+                          <label class="block mb-1" style="color: var(--ink-muted);">Prénom *</label>
+                          <input type="text" value="${item.newFirstName}" oninput="updateNewPatientField('${item.id}', 'newFirstName', this.value)" class="w-full rounded-lg border px-2.5 py-1.5" style="border-color: var(--card-border); background-color: var(--canvas-bg);" />
+                        </div>
+                        <div>
+                          <label class="block mb-1" style="color: var(--ink-muted);">Sexe</label>
+                          <select onchange="updateNewPatientField('${item.id}', 'newSex', this.value)" class="w-full rounded-lg border px-2.5 py-1.5" style="border-color: var(--card-border); background-color: var(--canvas-bg);">
+                            <option value="H" ${item.newSex === 'H' ? 'selected' : ''}>Homme</option>
+                            <option value="F" ${item.newSex === 'F' ? 'selected' : ''}>Femme</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label class="block mb-1" style="color: var(--ink-muted);">Âge (ans)</label>
+                          <input type="number" value="${item.newAge}" oninput="updateNewPatientField('${item.id}', 'newAge', this.value)" class="w-full rounded-lg border px-2.5 py-1.5 tabular-nums" style="border-color: var(--card-border); background-color: var(--canvas-bg);" />
+                        </div>
+                        <div class="sm:col-span-2">
+                          <label class="block mb-1" style="color: var(--ink-muted);">Service *</label>
+                          <select onchange="updateNewPatientField('${item.id}', 'newServiceId', this.value)" class="w-full rounded-lg border px-2.5 py-1.5" style="border-color: var(--card-border); background-color: var(--canvas-bg);">
+                            ${SERVICES.map((s) => `<option value="${s.id}" ${item.newServiceId === s.id ? 'selected' : ''}>${s.name} (${s.subtitle})</option>`).join('')}
+                          </select>
+                        </div>
+                        <div class="sm:col-span-2">
+                          <label class="block mb-1" style="color: var(--ink-muted);">Salle / Box / Chambre *</label>
+                          <select onchange="updateNewPatientField('${item.id}', 'newBed', this.value)" class="w-full rounded-lg border px-2.5 py-1.5" style="border-color: var(--card-border); background-color: var(--canvas-bg);">
+                            ${newSrvObj.rooms.map((rm) => `<option value="${rm}" ${item.newBed === rm ? 'selected' : ''}>${rm}</option>`).join('')}
+                          </select>
+                        </div>
+                        <div class="col-span-2 sm:col-span-4">
+                          <label class="block mb-1" style="color: var(--ink-muted);">Diagnostic / Motif d’admission</label>
+                          <input type="text" value="${item.newDx}" oninput="updateNewPatientField('${item.id}', 'newDx', this.value)" class="w-full rounded-lg border px-2.5 py-1.5" style="border-color: var(--card-border); background-color: var(--canvas-bg);" />
+                        </div>
+                      </div>
+                    </div>
+                  `
+                  : ''
+              }
+            </div>
+
+            <!-- Extracted Biological Values Table -->
+            <div class="space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-xs font-bold">
+                  Paramètres extraits automatiquement (${item.values.length})
+                </div>
+                <button
+                  type="button"
+                  onclick="state.showRawText = !state.showRawText; renderWorkspace();"
+                  class="text-xs font-semibold underline cursor-pointer"
+                  style="color: var(--ink-muted);"
+                >
+                  ${state.showRawText ? 'Masquer texte source' : `Voir texte extrait (${item.fileType})`}
+                </button>
+              </div>
+
+              ${
+                state.showRawText
+                  ? `<pre class="rounded-xl border p-3 text-xs font-mono whitespace-pre-wrap" style="background-color: var(--canvas-bg); border-color: var(--card-border); color: var(--ink-muted);">${item.rawExcerpt}</pre>`
+                  : ''
+              }
+
+              <div class="rounded-xl border overflow-hidden" style="border-color: var(--card-border);">
+                <table class="w-full text-xs border-collapse">
+                  <thead>
+                    <tr class="text-left border-b" style="background-color: var(--card-subtle); border-color: var(--card-border); color: var(--ink-muted);">
+                      <th class="p-2.5">Paramètre</th>
+                      <th class="p-2.5 w-28">Valeur</th>
+                      <th class="p-2.5">Unité</th>
+                      <th class="p-2.5">Norme</th>
+                      <th class="p-2.5">Statut</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y" style="border-color: var(--card-border);">
+                    ${item.values.map((v, idx) => `
+                      <tr>
+                        <td class="p-2.5 font-semibold">${v.name}</td>
+                        <td class="p-2.5">
+                          <input
+                            type="text"
+                            value="${v.value}"
+                            oninput="updateQueueValue('${item.id}', ${idx}, this.value)"
+                            class="w-20 rounded-md border px-2 py-1 text-xs font-bold tabular-nums"
+                            style="background-color: var(--canvas-bg); border-color: var(--card-border);"
+                          />
+                        </td>
+                        <td class="p-2.5">
+                          ${v.unit || '—'}
+                          ${v.converted ? '<span class="ml-1 rounded px-1.5 py-0.5 text-xs bg-sky-500/15 text-sky-900">converti</span>' : ''}
+                        </td>
+                        <td class="p-2.5 tabular-nums" style="color: var(--ink-muted);">${v.norm}</td>
+                        <td class="p-2.5">${flagBadgeHtml(v.flag)}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Action Footer -->
+            <div class="pt-3 border-t flex flex-wrap items-center justify-between gap-3" style="border-color: var(--card-border);">
+              <button
+                type="button"
+                onclick="rejectQueueItem('${item.id}')"
+                class="rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer text-red-700 hover:bg-red-50"
+                style="border-color: var(--card-border);"
+              >
+                Ignorer / Supprimer ce message
+              </button>
+
+              <button
+                type="button"
+                onclick="validateQueueItem('${item.id}')"
+                class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
+                style="background-color: var(--accent); color: #FBF8F2;"
+              >
+                ${item.createNewMode ? 'Créer le malade et enregistrer le bilan' : 'Valider et enregistrer dans le dossier'}
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderWorkspace() {
+      const main = document.getElementById('main-workspace');
+      const headerHtml = renderTopHeaderBar();
+      const toastHtml = state.toastMessage
+        ? `
+          <div class="rounded-xl border px-4 py-2.5 text-xs font-semibold bg-emerald-600/12 border-emerald-600/30 text-emerald-900">
+            ${state.toastMessage}
+          </div>
+        `
+        : '';
+
+      if (state.view === 'whatsapp') {
+        main.innerHTML = `<div class="space-y-5">${headerHtml}${toastHtml}${renderWhatsAppView()}</div>`;
+        return;
+      }
+
+      if (state.view === 'patient' && state.selectedPatientId) {
+        const found = allPatientsFlat().find((x) => x.patient.id === state.selectedPatientId);
+        if (found) {
+          const { service, patient } = found;
+          main.innerHTML = `
+            <div class="space-y-5">
+              ${headerHtml}
+              ${toastHtml}
+              <div data-zone="Aperçu fiche malade" class="rounded-2xl border p-5 space-y-4" style="background-color: var(--card-bg); border-color: var(--card-border);">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="rounded-md px-2.5 py-0.5 text-xs font-bold" style="background-color: var(--accent); color: #FBF8F2;">
+                        ${service.name} · ${patient.bed}
+                      </span>
+                      <h2 class="text-xl font-bold tracking-tight">${patient.name}</h2>
+                    </div>
+                    <p class="text-xs mt-1.5" style="color: var(--ink-muted);">
+                      ${patient.sex === 'H' ? 'Homme' : 'Femme'}, ${patient.age} ans · ${patient.dx}
+                    </p>
+                  </div>
+                  ${patient.alert ? `<span class="rounded-lg bg-red-600/10 border border-red-600/30 text-red-700 px-3 py-1.5 text-xs font-semibold">${patient.alert}</span>` : ''}
+                </div>
+                <div class="rounded-xl p-4 border text-xs" style="background-color: var(--card-subtle); border-color: var(--card-border);">
+                  <strong>Dernière note :</strong> ${patient.updateNote}
+                </div>
+              </div>
+            </div>
+          `;
+          return;
+        }
+      }
+
+      // Home: Journal clinique
+      const journalEntries = allPatientsFlat();
+      main.innerHTML = `
+        <div class="space-y-5">
+          ${headerHtml}
+          ${toastHtml}
+          <section data-zone="Journal clinique" class="rounded-2xl border overflow-hidden" style="background-color: var(--card-bg); border-color: var(--card-border);">
+            <div class="px-5 py-3.5 border-b flex flex-wrap items-center justify-between gap-2" style="border-color: var(--card-border);">
+              <div>
+                <h2 class="text-base font-bold tracking-tight">Journal clinique</h2>
+                <p class="text-xs" style="color: var(--ink-muted);">Mises à jour récentes de l’état des malades sur l’ensemble des services</p>
+              </div>
+              <span class="tabular-nums rounded-full px-2.5 py-1 text-xs font-semibold" style="background-color: var(--card-subtle); color: var(--ink-muted);">
+                ${journalEntries.length} entrées
+              </span>
+            </div>
+            <div class="divide-y" style="border-color: var(--card-border);">
+              ${journalEntries.map(({ service, patient }) => `
+                <button
+                  type="button"
+                  onclick="selectPatient('${service.id}', '${patient.id}')"
+                  class="w-full px-5 py-4 text-left cursor-pointer transition-colors hover:opacity-85 space-y-2"
+                  style="border-color: var(--card-border);"
+                >
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2 min-w-0">
+                      <span class="rounded-md px-2.5 py-0.5 text-xs font-semibold shrink-0" style="background-color: var(--accent-soft); color: var(--accent-ink);">
+                        ${service.name} · ${patient.bed}
+                      </span>
+                      <span class="font-bold text-sm truncate">${patient.name}</span>
+                      <span class="text-xs tabular-nums" style="color: var(--ink-muted);">${patient.age} ans</span>
+                    </div>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                      <span class="text-xs tabular-nums" style="color: var(--ink-muted);">${patient.time}</span>
+                      <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        patient.status === 'critique'
+                          ? 'bg-red-600/12 text-red-700'
+                          : patient.status === 'vigilance'
+                            ? 'bg-amber-500/15 text-amber-800'
+                            : 'bg-stone-200/80 text-stone-700'
+                      }">
+                        ${patient.status === 'critique' ? 'Critique' : patient.status === 'vigilance' ? 'Vigilance' : 'Stable'}
+                      </span>
+                    </div>
+                  </div>
+                  <div class="text-xs font-medium">${patient.updateNote}</div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums" style="color: var(--ink-muted);">
+                    <span>Constantes : ${patient.vitals}</span>
+                    <span class="truncate">${patient.dx}</span>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    renderSidebar();
+    renderWorkspace();
+
+    // ---- Post-it Annotations System ----
+    const STORAGE_KEY = 'venus_etape2_postits_v3';
+    let interactionMode = 'nav'; // Start in Navigation so Étape 2 flows can be clicked immediately
+    let drawerOpen = false;
+    let postits = [];
+    try {
+      postits = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    } catch {
+      postits = [];
+    }
+
+    function savePostits() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(postits)); } catch {}
+    }
+
+    function setInteractionMode(mode) {
+      interactionMode = mode;
+      const btnPostit = document.getElementById('btn-mode-postit');
+      const btnNav = document.getElementById('btn-mode-nav');
+      const banner = document.getElementById('postit-mode-banner');
+      const appEl = document.getElementById('app');
+
+      if (mode === 'postit') {
+        btnPostit.style.backgroundColor = '#3C5C37';
+        btnPostit.style.color = '#F4EFE6';
+        btnNav.style.backgroundColor = 'transparent';
+        btnNav.style.color = '#556152';
+        banner.classList.remove('hidden');
+        appEl.style.cursor = 'crosshair';
+      } else {
+        btnNav.style.backgroundColor = '#24211D';
+        btnNav.style.color = '#FCF9F3';
+        btnPostit.style.backgroundColor = 'transparent';
+        btnPostit.style.color = '#556152';
+        banner.classList.add('hidden');
+        appEl.style.cursor = '';
+      }
+    }
+
+    function toggleDrawer(force) {
+      drawerOpen = typeof force === 'boolean' ? force : !drawerOpen;
+      document.getElementById('postit-drawer').classList.toggle('hidden', !drawerOpen);
+      if (drawerOpen) renderDrawer();
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function renderDrawer() {
+      const list = document.getElementById('drawer-list');
+      document.getElementById('drawer-count').textContent = String(postits.length);
+      if (postits.length === 0) {
+        list.innerHTML = '<div class="py-4 text-center opacity-70">Aucun post-it posé pour le moment.</div>';
+        return;
+      }
+      list.innerHTML = postits.map((p, idx) => `
+        <div class="rounded-xl border p-2.5 space-y-1" style="background-color: #FFF8DC; border-color: #E2CE8A; color: #2A2210;">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold">#${idx + 1} · ${escapeHtml(p.zone)}</span>
+            <button type="button" onclick="focusPostit('${p.id}')" class="underline cursor-pointer">Voir</button>
+          </div>
+          <div class="whitespace-pre-wrap">${p.text ? escapeHtml(p.text) : '<span class="italic opacity-65">(vide)</span>'}</div>
+        </div>
+      `).join('');
+    }
+
+    function focusPostit(id) {
+      postits = postits.map((p) => ({ ...p, open: p.id === id }));
+      savePostits();
+      renderPostits();
+    }
+
+    function togglePostitOpen(id) {
+      postits = postits.map((p) => (p.id === id ? { ...p, open: !p.open } : p));
+      savePostits();
+      renderPostits();
+    }
+
+    function updatePostitText(id, text) {
+      postits = postits.map((p) => (p.id === id ? { ...p, text } : p));
+      savePostits();
+      if (drawerOpen) renderDrawer();
+    }
+
+    function closePostitCard(id) {
+      postits = postits.map((p) => (p.id === id ? { ...p, open: false } : p));
+      savePostits();
+      renderPostits();
+    }
+
+    function deletePostit(id) {
+      postits = postits.filter((p) => p.id !== id);
+      savePostits();
+      renderPostits();
+      if (drawerOpen) renderDrawer();
+    }
+
+    function clearAllPostits() {
+      if (postits.length === 0) return;
+      postits = [];
+      savePostits();
+      renderPostits();
+      if (drawerOpen) renderDrawer();
+    }
+
+    function renderPostits() {
+      const layer = document.getElementById('postits-layer');
+      document.getElementById('postit-count').textContent = String(postits.length);
+      document.getElementById('drawer-count').textContent = String(postits.length);
+
+      layer.innerHTML = postits.map((p, idx) => {
+        const leftPct = Math.min(94, Math.max(2, p.xPct));
+        const topPct = Math.min(90, Math.max(4, p.yPct));
+        const alignRight = leftPct > 65;
+        const alignTop = topPct > 65;
+
+        const cardHtml = p.open
+          ? `
+            <div
+              class="absolute w-64 rounded-xl border shadow-2xl p-3 space-y-2 pointer-events-auto"
+              style="background-color: #FFF8DC; border-color: #D4B96A; color: #2A2210; ${alignRight ? 'right: 0;' : 'left: 0;'} ${alignTop ? 'bottom: 34px;' : 'top: 34px;'}"
+            >
+              <div class="flex items-center justify-between gap-2 text-xs font-bold">
+                <span class="truncate">Post-it #${idx + 1} · ${escapeHtml(p.zone)}</span>
+                <button type="button" onclick="deletePostit('${p.id}')" class="text-red-700 hover:underline shrink-0 cursor-pointer">Suppr.</button>
+              </div>
+              <textarea
+                id="ta-${p.id}"
+                rows="3"
+                placeholder="Écrivez votre remarque ici…"
+                oninput="updatePostitText('${p.id}', this.value)"
+                onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){closePostitCard('${p.id}');}"
+                class="w-full rounded-lg border p-2 text-xs outline-none resize-y"
+                style="background-color: #FFFCF0; border-color: #DFC983; color: #1C1A17;"
+              >${escapeHtml(p.text || '')}</textarea>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs opacity-65">Ctrl+Entrée</span>
+                <button type="button" onclick="closePostitCard('${p.id}')" class="rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer" style="background-color: #3C5C37; color: #F4EFE6;">Valider</button>
+              </div>
+            </div>
+          `
+          : '';
+
+        return `
+          <div class="absolute pointer-events-auto" style="left: ${leftPct}%; top: ${topPct}%; transform: translate(-50%, -50%);">
+            <button
+              type="button"
+              onclick="togglePostitOpen('${p.id}')"
+              class="w-7 h-7 rounded-full border-2 shadow-md text-xs font-bold flex items-center justify-center cursor-pointer transition-transform hover:scale-110 tabular-nums"
+              style="background-color: #F6D860; border-color: #2A2210; color: #2A2210;"
+            >
+              ${idx + 1}
+            </button>
+            ${cardHtml}
+          </div>
+        `;
+      }).join('');
+
+      const openOne = postits.find((p) => p.open);
+      if (openOne) {
+        const ta = document.getElementById('ta-' + openOne.id);
+        if (ta && document.activeElement !== ta) {
+          ta.focus();
+          ta.setSelectionRange(ta.value.length, ta.value.length);
+        }
+      }
+    }
+
+    document.getElementById('app').addEventListener(
+      'click',
+      (e) => {
+        if (interactionMode !== 'postit') return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const zoneEl = e.target.closest('[data-zone]');
+        const zone = zoneEl ? zoneEl.getAttribute('data-zone') : 'Maquette Étape 2';
+        const xPct = (e.clientX / window.innerWidth) * 100;
+        const yPct = (e.clientY / window.innerHeight) * 100;
+
+        const id = 'p-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+        postits = postits.map((p) => ({ ...p, open: false }));
+        postits.push({ id, xPct, yPct, zone, text: '', open: true });
+        savePostits();
+        renderPostits();
+      },
+      true
+    );
+
+    async function copyAllComments() {
+      const btn = document.getElementById('btn-copy-comments');
+      if (postits.length === 0) {
+        btn.textContent = 'Aucun post-it !';
+        setTimeout(() => (btn.textContent = 'Copier mes commentaires'), 1600);
+        return;
+      }
+
+      const lines = ['Mes commentaires sur la maquette VENUS (Étape 2 — WhatsApp) :'];
+      postits.forEach((p, idx) => {
+        const txt = (p.text || '').trim() || '(sans texte)';
+        lines.push(`${idx + 1}. [${p.zone}] ${txt}`);
+      });
+      const out = lines.join('\n');
+
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(out);
+          copied = true;
+        }
+      } catch {}
+
+      if (!copied) {
+        const ta = document.createElement('textarea');
+        ta.value = out;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { copied = document.execCommand('copy'); } catch {}
+        document.body.removeChild(ta);
+      }
+
+      btn.textContent = copied ? 'Commentaires copiés !' : 'Ouvrir "Post-its" pour lire';
+      setTimeout(() => (btn.textContent = 'Copier mes commentaires'), 2000);
+    }
+
+    setInteractionMode('nav');
+    renderPostits();
+  </script>
+</body>
+</html>
