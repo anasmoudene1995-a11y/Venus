@@ -1168,7 +1168,7 @@
           <form
             data-zone="Saisie nouvelle mise à jour"
             onsubmit="submitClinicalUpdate(event)"
-            class="rounded-2xl border p-5 space-y-3"
+            class="rounded-2xl border p-4 space-y-2.5"
             style="background-color: var(--card-bg); border-color: var(--card-border);"
           >
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1178,24 +1178,43 @@
 
             <!-- Rich Text Toolbar + Editor -->
             <div class="rounded-xl border overflow-hidden" style="border-color: var(--card-border); background-color: var(--canvas-bg);">
-              <div class="px-2.5 py-2 border-b flex flex-wrap items-center gap-1.5 text-xs" style="background-color: var(--card-subtle); border-color: var(--card-border);">
+              <div class="px-2 py-1 border-b flex items-center gap-1 text-[11px] overflow-x-auto whitespace-nowrap" style="background-color: var(--card-subtle); border-color: var(--card-border);">
                 <select
                   title="Police"
                   onfocus="saveEditorSelection()"
                   onchange="if(this.value){execRichCmd('fontName', this.value);}"
-                  class="rounded-lg border px-2 py-1 text-xs outline-none cursor-pointer"
+                  class="h-6 rounded border px-1.5 text-[11px] outline-none cursor-pointer max-w-[132px] shrink-0"
                   style="background-color: var(--card-bg); border-color: var(--card-border); color: var(--ink);"
                 >
-                  <option value="Segoe UI, system-ui, sans-serif">Sans-serif</option>
-                  <option value="Georgia, serif">Serif</option>
-                  <option value="Consolas, monospace">Monospace</option>
+                  <optgroup label="Sans-serif">
+                    <option value="Segoe UI" style="font-family: 'Segoe UI', sans-serif;" selected>Segoe UI</option>
+                    <option value="Calibri" style="font-family: Calibri, sans-serif;">Calibri</option>
+                    <option value="Arial" style="font-family: Arial, sans-serif;">Arial</option>
+                    <option value="Verdana" style="font-family: Verdana, sans-serif;">Verdana</option>
+                    <option value="Tahoma" style="font-family: Tahoma, sans-serif;">Tahoma</option>
+                    <option value="Trebuchet MS" style="font-family: 'Trebuchet MS', sans-serif;">Trebuchet MS</option>
+                    <option value="Century Gothic" style="font-family: 'Century Gothic', sans-serif;">Century Gothic</option>
+                    <option value="Candara" style="font-family: Candara, sans-serif;">Candara</option>
+                  </optgroup>
+                  <optgroup label="Serif">
+                    <option value="Georgia" style="font-family: Georgia, serif;">Georgia</option>
+                    <option value="Times New Roman" style="font-family: 'Times New Roman', serif;">Times New Roman</option>
+                    <option value="Cambria" style="font-family: Cambria, serif;">Cambria</option>
+                    <option value="Garamond" style="font-family: Garamond, serif;">Garamond</option>
+                    <option value="Palatino Linotype" style="font-family: 'Palatino Linotype', serif;">Palatino Linotype</option>
+                  </optgroup>
+                  <optgroup label="Monospace">
+                    <option value="Consolas" style="font-family: Consolas, monospace;">Consolas</option>
+                    <option value="Courier New" style="font-family: 'Courier New', monospace;">Courier New</option>
+                    <option value="Lucida Console" style="font-family: 'Lucida Console', monospace;">Lucida Console</option>
+                  </optgroup>
                 </select>
 
                 <select
                   title="Taille de police"
                   onfocus="saveEditorSelection()"
                   onchange="execRichCmd('fontSize', this.value)"
-                  class="rounded-lg border px-2 py-1 text-xs outline-none cursor-pointer"
+                  class="h-6 rounded border px-1 text-[11px] outline-none cursor-pointer shrink-0"
                   style="background-color: var(--card-bg); border-color: var(--card-border); color: var(--ink);"
                 >
                   <option value="2">Petite</option>
@@ -1204,15 +1223,15 @@
                   <option value="5">Très grande</option>
                 </select>
 
-                <span class="h-4 w-px mx-0.5" style="background-color: var(--card-border);"></span>
+                <span class="h-3.5 w-px mx-0.5 shrink-0" style="background-color: var(--card-border);"></span>
 
-                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('bold')" title="Gras" class="rounded-lg border px-2.5 py-1 font-bold cursor-pointer hover:opacity-80" style="background-color: var(--card-bg); border-color: var(--card-border);">G</button>
-                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('italic')" title="Italique" class="rounded-lg border px-2.5 py-1 italic cursor-pointer hover:opacity-80" style="background-color: var(--card-bg); border-color: var(--card-border);">I</button>
-                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('underline')" title="Souligné" class="rounded-lg border px-2.5 py-1 underline cursor-pointer hover:opacity-80" style="background-color: var(--card-bg); border-color: var(--card-border);">S</button>
+                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('bold')" title="Gras" class="w-6 h-6 rounded border inline-flex items-center justify-center font-bold cursor-pointer hover:opacity-80 shrink-0" style="background-color: var(--card-bg); border-color: var(--card-border);">G</button>
+                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('italic')" title="Italique" class="w-6 h-6 rounded border inline-flex items-center justify-center italic cursor-pointer hover:opacity-80 shrink-0" style="background-color: var(--card-bg); border-color: var(--card-border);">I</button>
+                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('underline')" title="Souligné" class="w-6 h-6 rounded border inline-flex items-center justify-center underline cursor-pointer hover:opacity-80 shrink-0" style="background-color: var(--card-bg); border-color: var(--card-border);">S</button>
 
-                <span class="h-4 w-px mx-0.5" style="background-color: var(--card-border);"></span>
+                <span class="h-3.5 w-px mx-0.5 shrink-0" style="background-color: var(--card-border);"></span>
 
-                <div class="flex items-center gap-1" title="Couleur du texte">
+                <div class="flex items-center gap-1 shrink-0" title="Couleur du texte">
                   ${[
                     { color: '#1C1A17', label: 'Noir' },
                     { color: '#3C5C37', label: 'Vert' },
@@ -1225,26 +1244,30 @@
                       onmousedown="event.preventDefault()"
                       onclick="execRichCmd('foreColor', '${c.color}')"
                       title="${c.label}"
-                      class="w-5 h-5 rounded-full border cursor-pointer hover:scale-110 transition-transform"
+                      class="w-3.5 h-3.5 rounded-full border cursor-pointer hover:scale-110 transition-transform shrink-0"
                       style="background-color: ${c.color}; border-color: rgba(0,0,0,0.22);"
                     ></button>
                   `).join('')}
-                  <label title="Autre couleur" onmousedown="saveEditorSelection()" class="inline-flex items-center cursor-pointer ml-0.5">
+                  <label title="Autre couleur" onmousedown="saveEditorSelection()" class="inline-flex items-center cursor-pointer ml-0.5 shrink-0">
                     <input
                       type="color"
                       value="#1C1A17"
                       onchange="execRichCmd('foreColor', this.value)"
-                      class="w-6 h-6 p-0 border rounded cursor-pointer bg-transparent"
+                      class="w-4 h-4 p-0 border rounded cursor-pointer bg-transparent"
                       style="border-color: var(--card-border);"
                     />
                   </label>
                 </div>
 
-                <span class="h-4 w-px mx-0.5" style="background-color: var(--card-border);"></span>
+                <span class="h-3.5 w-px mx-0.5 shrink-0" style="background-color: var(--card-border);"></span>
 
-                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('insertUnorderedList')" title="Liste à puces" class="rounded-lg border px-2 py-1 text-xs font-semibold cursor-pointer hover:opacity-80" style="background-color: var(--card-bg); border-color: var(--card-border);">• Liste</button>
-                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('insertOrderedList')" title="Liste numérotée" class="rounded-lg border px-2 py-1 text-xs font-semibold cursor-pointer hover:opacity-80" style="background-color: var(--card-bg); border-color: var(--card-border);">1. Liste</button>
-                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('removeFormat')" title="Effacer le style" class="rounded-lg border px-2 py-1 text-xs cursor-pointer hover:opacity-80" style="background-color: var(--card-bg); border-color: var(--card-border); color: var(--ink-muted);">Tx</button>
+                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('insertUnorderedList')" title="Liste à puces" class="w-6 h-6 rounded border inline-flex items-center justify-center cursor-pointer hover:opacity-80 shrink-0" style="background-color: var(--card-bg); border-color: var(--card-border);">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg>
+                </button>
+                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('insertOrderedList')" title="Liste numérotée" class="w-6 h-6 rounded border inline-flex items-center justify-center cursor-pointer hover:opacity-80 shrink-0" style="background-color: var(--card-bg); border-color: var(--card-border);">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="10" y1="6" x2="20" y2="6"/><line x1="10" y1="12" x2="20" y2="12"/><line x1="10" y1="18" x2="20" y2="18"/><path d="M4 6h1v4M4 10h2M4 15h2l-2 3h2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('removeFormat')" title="Effacer le style" class="w-6 h-6 rounded border inline-flex items-center justify-center text-[11px] cursor-pointer hover:opacity-80 shrink-0" style="background-color: var(--card-bg); border-color: var(--card-border); color: var(--ink-muted);">Tx</button>
               </div>
 
               <div
@@ -1254,7 +1277,7 @@
                 oninput="state.draftNoteHtml = this.innerHTML; saveEditorSelection();"
                 onkeyup="saveEditorSelection()"
                 onmouseup="saveEditorSelection()"
-                class="rich-note w-full min-h-[96px] p-3 text-xs leading-relaxed outline-none"
+                class="rich-note w-full min-h-[84px] p-2.5 text-xs leading-relaxed outline-none"
               >${state.draftNoteHtml || ''}</div>
             </div>
 
@@ -1283,16 +1306,16 @@
               <button
                 type="button"
                 onclick="document.getElementById('upd-file-input').click()"
-                class="rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer inline-flex items-center gap-2 hover:opacity-85"
+                class="rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 hover:opacity-85"
                 style="background-color: var(--canvas-bg); border-color: var(--card-border); color: var(--ink);"
               >
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
                 </svg>
                 Joindre document
               </button>
 
-              <button type="submit" class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FCF9F3;">
+              <button type="submit" class="rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FCF9F3;">
                 Enregistrer dans le journal
               </button>
             </div>
