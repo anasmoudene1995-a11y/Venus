@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VENUS — Exploitation des bilans biologiques & suivi clinique</title>
+  <link rel="icon" type="image/png" href="/assets/icon.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="antialiased">
+  <div id="app" class="min-h-screen flex flex-col md:flex-row">
+    <!-- Left Sidebar (vert olive #3C5C37) -->
+    <aside
+      class="w-full md:w-72 shrink-0 flex flex-col border-b md:border-b-0 md:border-r"
+      style="background-color: var(--sidebar-bg); color: var(--sidebar-text); border-color: var(--sidebar-border);"
+    >
+      <div
+        class="px-5 pt-6 pb-5 border-b flex flex-col items-center cursor-pointer"
+        style="border-color: var(--sidebar-border);"
+        onclick="goHome()"
+        title="Revenir à l'accueil"
+      >
+        <img src="/assets/logo-venus-beige.png" alt="VENUS" class="w-40 h-auto select-none" />
+      </div>
+
+      <div class="px-3.5 pt-3.5 pb-2">
+        <div class="relative">
+          <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 opacity-70" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="11" cy="11" r="8"></circle>
+            <path d="m21 21-4.3-4.3"></path>
+          </svg>
+          <input
+            id="search-input"
+            type="text"
+            placeholder="Rechercher un malade…"
+            oninput="handleSearch(this.value)"
+            class="w-full rounded-lg pl-9 pr-3 py-2 text-xs outline-none border"
+            style="background-color: var(--sidebar-surface); border-color: var(--sidebar-border); color: var(--sidebar-text);"
+          />
+        </div>
+      </div>
+
+      <div class="px-4 pt-2 pb-1 flex items-center justify-between text-xs font-semibold tracking-wide uppercase opacity-75">
+        <span>Services</span>
+        <button type="button" onclick="goHome()" class="text-xs font-medium normal-case underline-offset-2 hover:underline cursor-pointer">
+          Accueil
+        </button>
+      </div>
+
+      <nav id="services-nav" class="flex-1 overflow-y-auto px-2.5 pb-3 space-y-1"></nav>
+
+      <div
+        class="px-4 py-3 border-t flex items-center justify-between gap-2 text-xs"
+        style="border-color: var(--sidebar-border);"
+      >
+        <div class="min-w-0">
+          <div class="font-semibold truncate">Dr MOUDENE Anas</div>
+          <div class="opacity-75 truncate">Anesthésiste-Réanimateur</div>
+        </div>
+        <button
+          type="button"
+          onclick="toggleLockScreen(true)"
+          class="rounded-md px-2.5 py-1.5 text-xs font-medium border cursor-pointer shrink-0 hover:opacity-90"
+          style="background-color: var(--sidebar-surface); border-color: var(--sidebar-border); color: var(--sidebar-text);"
+        >
+          Verrouiller
+        </button>
+      </div>
+    </aside>
+
+    <!-- Right Main Workspace -->
+    <div class="flex-1 min-w-0 flex flex-col">
+      <main id="main-workspace" class="flex-1 p-5 md:p-7 max-w-6xl w-full mx-auto pb-14">
+        <div class="rounded-2xl border p-8 text-center text-xs" style="background-color: var(--card-bg); border-color: var(--card-border);">
+          Chargement de VENUS…
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modals & Lock Screen Root -->
+  <div id="modal-root"></div>
+  <div id="lock-root"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
