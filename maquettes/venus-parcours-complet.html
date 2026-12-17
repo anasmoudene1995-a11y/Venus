@@ -1,0 +1,3009 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VENUS — Parcours complet (Identification jusqu'à la fin)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --sidebar-bg: #3C5C37;
+      --sidebar-surface: #2F4B2B;
+      --sidebar-border: #4D6F47;
+      --sidebar-text: #F4EFE6;
+      --badge-bg: #2B4427;
+      --badge-text: #F4EFE6;
+
+      --canvas-bg: #F5F0E6;
+      --card-bg: #FCF9F3;
+      --card-subtle: #EDE5D6;
+      --card-border: #E4DAC9;
+      --ink: #1C1A17;
+      --ink-muted: #6E675C;
+      --accent: #24211D;
+      --accent-soft: #EDE5D6;
+      --accent-ink: #3D3830;
+    }
+
+    body {
+      background-color: var(--canvas-bg);
+      color: var(--ink);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      margin: 0;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    #new-update-editor:empty::before {
+      content: attr(data-placeholder);
+      color: var(--ink-muted);
+      pointer-events: none;
+    }
+
+    .rich-note ul {
+      list-style: disc;
+      padding-left: 1.25rem;
+      margin: 0.25rem 0;
+    }
+
+    .rich-note ol {
+      list-style: decimal;
+      padding-left: 1.25rem;
+      margin: 0.25rem 0;
+    }
+
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(90, 105, 85, 0.35);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="antialiased">
+  <!-- Main Application Shell (Login OR Authenticated Workspace) -->
+  <div id="app" class="min-h-screen"></div>
+
+  <!-- Modals Root -->
+  <div id="modal-root"></div>
+
+  <!-- Mode Banner -->
+  <div
+    id="postit-mode-banner"
+    class="hidden fixed top-3 right-4 z-40 rounded-full px-3.5 py-1.5 text-xs font-medium shadow-md border flex items-center gap-2"
+    style="background-color: #FFF8DC; border-color: #D4B96A; color: #2A2210;"
+  >
+    <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+    <span>Mode Post-it actif : cliquez n’importe où sur la maquette pour poser un commentaire</span>
+  </div>
+
+  <div id="postits-layer" class="fixed inset-0 pointer-events-none z-40"></div>
+
+  <div
+    id="postit-drawer"
+    class="hidden fixed bottom-16 right-4 z-50 w-80 max-w-[92vw] max-h-96 flex flex-col rounded-2xl border shadow-2xl overflow-hidden"
+    style="background-color: #FCF9F3; border-color: #D4B96A; color: #1C1A17;"
+  >
+    <div class="px-4 py-2.5 border-b flex items-center justify-between" style="background-color: #FFF8DC; border-color: #E6D59A;">
+      <span class="text-xs font-bold" style="color: #2A2210;">Vos commentaires (<span id="drawer-count">0</span>)</span>
+      <button type="button" onclick="toggleDrawer(false)" class="text-xs font-semibold hover:underline cursor-pointer" style="color: #5C4B1B;">Fermer</button>
+    </div>
+    <div id="drawer-list" class="p-3 space-y-2 overflow-y-auto text-xs"></div>
+  </div>
+
+  <!-- Floating Post-it Toolbar -->
+  <div
+    id="postit-toolbar"
+    class="fixed bottom-4 right-4 z-50 rounded-2xl border shadow-xl px-2.5 py-2 flex flex-wrap items-center gap-2"
+    style="background-color: #FCF9F3; border-color: #D6CBB8; color: #1C1A17;"
+  >
+    <div class="flex rounded-xl p-0.5 border" style="background-color: #EDE5D6; border-color: #DDD2BE;">
+      <button type="button" id="btn-mode-nav" onclick="setInteractionMode('nav')" class="rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors">
+        Navigation
+      </button>
+      <button type="button" id="btn-mode-postit" onclick="setInteractionMode('postit')" class="rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors">
+        Poser un post-it
+      </button>
+    </div>
+
+    <button
+      type="button"
+      onclick="toggleDrawer()"
+      class="rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer hover:opacity-85"
+      style="background-color: #FFF8DC; border-color: #D4B96A; color: #2A2210;"
+    >
+      Post-its (<span id="postit-count" class="tabular-nums">0</span>)
+    </button>
+
+    <button
+      type="button"
+      id="btn-copy-comments"
+      onclick="copyAllComments()"
+      class="rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90"
+      style="background-color: #24211D; color: #FCF9F3;"
+    >
+      Copier mes commentaires
+    </button>
+
+    <button
+      type="button"
+      onclick="clearAllPostits()"
+      class="rounded-xl border px-2.5 py-1.5 text-xs font-medium cursor-pointer hover:bg-red-50 text-red-700"
+      style="border-color: #DFD5C3;"
+    >
+      Tout effacer
+    </button>
+  </div>
+
+  <script>
+    const LOGO_BEIGE = "data:image/png;base64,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";
+
+    const PARAM_DEFS = [
+      // 1. NFS
+      { code: 'hb', name: 'Hémoglobine', short: 'Hb', unit: 'g/dL', group: 'NFS', min: 12.5, max: 17.0, critLow: 7.5, critHigh: 20, decimals: 1 },
+      { code: 'gb', name: 'Leucocytes (GB)', short: 'GB', unit: 'G/L', group: 'NFS', min: 4.0, max: 10.0, critLow: 1.5, critHigh: 25, decimals: 1 },
+      { code: 'plq', name: 'Plaquettes', short: 'Plq', unit: 'G/L', group: 'NFS', min: 150, max: 400, critLow: 50, critHigh: 800, decimals: 0 },
+
+      // 2. Ionogramme
+      { code: 'na', name: 'Natrémie (Na+)', short: 'Na+', unit: 'mmol/L', group: 'Ionogramme', min: 136, max: 145, critLow: 125, critHigh: 155, decimals: 0 },
+      { code: 'k', name: 'Kaliémie (K+)', short: 'K+', unit: 'mmol/L', group: 'Ionogramme', min: 3.5, max: 4.8, critLow: 2.8, critHigh: 5.8, decimals: 1 },
+      { code: 'uree', name: 'Urée', short: 'Urée', unit: 'mmol/L', group: 'Ionogramme', min: 2.5, max: 7.5, critLow: 0, critHigh: 25, decimals: 1 },
+      { code: 'creat', name: 'Créatininémie', short: 'Créat', unit: 'µmol/L', group: 'Ionogramme', min: 62, max: 106, critLow: 0, critHigh: 250, decimals: 0 },
+
+      // 3. Marqueurs inflammatoires
+      { code: 'crp', name: 'CRP', short: 'CRP', unit: 'mg/L', group: 'Marqueurs inflammatoires', min: 0, max: 5, critLow: 0, critHigh: 150, decimals: 0 },
+      { code: 'pct', name: 'Procalcitonine', short: 'PCT', unit: 'ng/mL', group: 'Marqueurs inflammatoires', min: 0, max: 0.5, critLow: 0, critHigh: 10, decimals: 1 },
+
+      // 4. Bilan de crase
+      { code: 'tp', name: 'TP', short: 'TP', unit: '%', group: 'Bilan de crase', min: 70, max: 100, critLow: 40, critHigh: 120, decimals: 0 },
+      { code: 'tca', name: 'TCA (ratio)', short: 'TCA', unit: '', group: 'Bilan de crase', min: 0.8, max: 1.2, critLow: 0.5, critHigh: 2.0, decimals: 2 },
+      { code: 'fib', name: 'Fibrinogène', short: 'Fib', unit: 'g/L', group: 'Bilan de crase', min: 2.0, max: 4.0, critLow: 1.0, critHigh: 8.0, decimals: 1 },
+
+      // 5. Bilan hépatique
+      { code: 'asat', name: 'ASAT (TGO)', short: 'ASAT', unit: 'UI/L', group: 'Bilan hépatique', min: 10, max: 40, critLow: 0, critHigh: 200, decimals: 0 },
+      { code: 'alat', name: 'ALAT (TGP)', short: 'ALAT', unit: 'UI/L', group: 'Bilan hépatique', min: 10, max: 45, critLow: 0, critHigh: 200, decimals: 0 },
+      { code: 'bili', name: 'Bilirubine totale', short: 'Bili', unit: 'µmol/L', group: 'Bilan hépatique', min: 2, max: 17, critLow: 0, critHigh: 50, decimals: 0 },
+
+      // 6. Marqueurs cardiaques
+      { code: 'tropo', name: 'Troponine hs', short: 'Tropo', unit: 'ng/L', group: 'Marqueurs cardiaques', min: 0, max: 14, critLow: 0, critHigh: 100, decimals: 0 },
+      { code: 'bnp', name: 'NT-proBNP', short: 'NT-proBNP', unit: 'pg/mL', group: 'Marqueurs cardiaques', min: 0, max: 300, critLow: 0, critHigh: 3000, decimals: 0 },
+
+      // 7. Gaz du sang
+      { code: 'ph', name: 'pH artériel', short: 'pH', unit: '', group: 'Gaz du sang', min: 7.35, max: 7.45, critLow: 7.25, critHigh: 7.55, decimals: 2 },
+      { code: 'pao2', name: 'PaO2', short: 'PaO2', unit: 'mmHg', group: 'Gaz du sang', min: 80, max: 100, critLow: 55, critHigh: 200, decimals: 0 },
+      { code: 'paco2', name: 'PaCO2', short: 'PaCO2', unit: 'mmHg', group: 'Gaz du sang', min: 35, max: 45, critLow: 22, critHigh: 65, decimals: 0 },
+      { code: 'lactates', name: 'Lactates artériels', short: 'Lactates', unit: 'mmol/L', group: 'Gaz du sang', min: 0.5, max: 2.0, critLow: 0, critHigh: 4.0, decimals: 1 }
+    ];
+
+    const PARAM_MAP = Object.fromEntries(PARAM_DEFS.map((p) => [p.code, p]));
+    const LAB_GROUPS = ['Tous', 'NFS', 'Ionogramme', 'Marqueurs inflammatoires', 'Bilan de crase', 'Bilan hépatique', 'Marqueurs cardiaques', 'Gaz du sang'];
+    const IMAGING_MODALITIES = ['Toutes', 'TDM / Scanner', 'Radiographie', 'Échographie / ETT', 'IRM'];
+
+    const ECG_SAMPLE_DATA_URL = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 150">` +
+      `<rect width="520" height="150" fill="#FFF7F5"/>` +
+      `<g stroke="#F5C6C0" stroke-width="0.6">` +
+      Array.from({ length: 26 }, (_, i) => `<line x1="${i * 20}" y1="0" x2="${i * 20}" y2="150"/>`).join('') +
+      Array.from({ length: 8 }, (_, i) => `<line x1="0" y1="${i * 20}" x2="520" y2="${i * 20}"/>`).join('') +
+      `</g>` +
+      `<text x="12" y="20" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700" fill="#7F1D1D">ECG 12 dérivations (V2–V4) · Ondes T amples pointues (K+ 6,3 mmol/L)</text>` +
+      `<polyline fill="none" stroke="#1C1A17" stroke-width="2" stroke-linejoin="round" points="10,95 45,95 55,89 65,95 82,95 86,105 93,34 100,118 106,95 118,95 130,52 142,95 190,95 200,89 210,95 227,95 231,105 238,32 245,118 251,95 263,95 275,50 287,95 335,95 345,89 355,95 372,95 376,105 383,34 390,118 396,95 408,95 420,52 432,95 510,95"/>` +
+      `</svg>`
+    );
+
+    const WA_DISCUSSIONS = [
+      { id: 'chat-rea', name: 'Garde Réanimation & Bilans', type: 'Groupe · 14 membres', subtitle: 'Dernier message : Interne Garde Réa (08:22)', checked: true },
+      { id: 'chat-urg', name: 'Urgences — Déchocage & GDS', type: 'Groupe · 19 membres', subtitle: 'Dernier message : Dr Idrissi Urgences (10:04)', checked: true },
+      { id: 'chat-labo', name: 'Labo Central — Résultats Urgents', type: 'Discussion · Contact vérifié', subtitle: 'Dernier message : Biologiste de garde (Hier 22:18)', checked: false },
+      { id: 'chat-mat', name: 'Garde Maternité / Obstétrique', type: 'Groupe · 11 membres', subtitle: 'Dernier message : Dr Chraïbi (09:10)', checked: false },
+      { id: 'chat-fam', name: 'Famille & Amis', type: 'Groupe · Personnel', subtitle: 'Ignoré automatiquement si non coché', checked: false }
+    ];
+
+    const WHATSAPP_QUEUE = [
+      {
+        id: 'wa-1',
+        fileType: 'PDF',
+        filename: 'Bilan_Benali_1712_16h15.pdf',
+        sender: 'Interne Garde Réa (+212 6 12 •• •• 44)',
+        caption: 'Contrôle fin d’après-midi Box 1 Benali',
+        receivedAt: 'Aujourd’hui 16:20',
+        sampledLabel: '17/12 16h15',
+        detectedName: 'BENALI Karim',
+        matchedServiceId: 'reanimation',
+        matchedPatientId: 'r1',
+        createNewMode: false,
+        newLastName: 'BENALI',
+        newFirstName: 'Karim',
+        newSex: 'H',
+        newAge: '64',
+        newServiceId: 'reanimation',
+        newBed: 'Box 1',
+        newDx: '',
+        rawExcerpt: 'LABORATOIRE CENTRAL - CH\nPatient : M. BENALI Karim (Box 1)\nPrelevement : 17/12/2026 16:15\nHemoglobine : 10,8 g/dL\nLeucocytes : 10,4 G/L\nPlaquettes : 196 G/L\nNatremie : 140 mmol/L\nKaliemie : 5,1 mmol/L\nCreatinine : 186 umol/L\nCRP : 48 mg/L\nLactates : 1,1 mmol/L',
+        values: [
+          { code: 'hb', name: 'Hémoglobine', value: '10.8', unit: 'g/dL', flag: 'low', converted: false },
+          { code: 'gb', name: 'Leucocytes (GB)', value: '10.4', unit: 'G/L', flag: 'high', converted: false },
+          { code: 'plq', name: 'Plaquettes', value: '196', unit: 'G/L', flag: 'normal', converted: false },
+          { code: 'na', name: 'Natrémie (Na+)', value: '140', unit: 'mmol/L', flag: 'normal', converted: false },
+          { code: 'k', name: 'Kaliémie (K+)', value: '5.1', unit: 'mmol/L', flag: 'high', converted: false },
+          { code: 'creat', name: 'Créatininémie', value: '186', unit: 'µmol/L', flag: 'high', converted: false },
+          { code: 'crp', name: 'CRP', value: '48', unit: 'mg/L', flag: 'high', converted: false },
+          { code: 'lactates', name: 'Lactates artériels', value: '1.1', unit: 'mmol/L', flag: 'normal', converted: false }
+        ]
+      },
+      {
+        id: 'wa-2',
+        fileType: 'Image',
+        filename: 'Photo_GDS_ElAmrani.jpg',
+        sender: 'Dr Idrissi Urgences (+212 6 55 •• •• 19)',
+        caption: 'GDS entrée Salle 4 Mme El Amrani Salma',
+        receivedAt: 'Aujourd’hui 16:04',
+        sampledLabel: '17/12 16h00',
+        detectedName: 'EL AMRANI Salma',
+        matchedServiceId: null,
+        matchedPatientId: '',
+        createNewMode: true,
+        newLastName: 'EL AMRANI',
+        newFirstName: 'Salma',
+        newSex: 'F',
+        newAge: '47',
+        newServiceId: 'urgences',
+        newBed: 'Salle 4',
+        newDx: 'Détresse respiratoire aiguë',
+        rawExcerpt: 'GAZ DU SANG ARTERIEL (Photo OCR)\nPatient : Mme EL AMRANI Salma\nDate : 17/12/2026 16:00\nHb : 92 g/L (converti -> 9,2 g/dL)\npH : 7,26\nPaCO2 : 52 mmHg\nPaO2 : 62 mmHg\nLactates : 4,4 mmol/L',
+        values: [
+          { code: 'hb', name: 'Hémoglobine', value: '9.2', unit: 'g/dL', flag: 'low', converted: true },
+          { code: 'ph', name: 'pH artériel', value: '7.26', unit: '', flag: 'critical_low', converted: false },
+          { code: 'pao2', name: 'PaO2', value: '62', unit: 'mmHg', flag: 'low', converted: false },
+          { code: 'paco2', name: 'PaCO2', value: '52', unit: 'mmHg', flag: 'high', converted: false },
+          { code: 'lactates', name: 'Lactates artériels', value: '4.4', unit: 'mmol/L', flag: 'critical_high', converted: false }
+        ]
+      }
+    ];
+
+    const SERVICES = [
+      {
+        id: 'urgences',
+        name: 'Urgences',
+        subtitle: '4 Salles',
+        showSubtitle: true,
+        rooms: ['Salle 1', 'Salle 2', 'Salle 3', 'Salle 4'],
+        icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>',
+        patients: [
+          {
+            id: 'u1', bed: 'Salle 1', name: 'HADJALI Sofiane', age: 42, sex: 'H', stayDay: 'H4', status: 'critique',
+            dx: 'Polytraumatisme thoraco-abdominal',
+            alert: 'Lactates 4,6 mmol/L ↑↑', time: 'Il y a 18 min',
+            updateNote: 'Remplissage cristalloïdes 1000 mL en cours, TDM corps entier programmé.',
+            labs: [
+              { id: 'u1-l1', label: '15/12 06h30', source: 'Manuel', values: { hb: 9.8, gb: 14.2, plq: 164, na: 138, k: 4.5, uree: 6.1, creat: 112, tp: 62, tca: 1.28, fib: 1.8, ph: 7.28, paco2: 46, pao2: 72, lactates: 5.1 } },
+              { id: 'u1-l2', label: '15/12 08h30', source: 'WhatsApp', values: { hb: 9.1, gb: 13.8, plq: 148, na: 139, k: 4.6, uree: 6.3, creat: 116, tp: 59, tca: 1.31, fib: 1.7, ph: 7.31, paco2: 43, pao2: 81, lactates: 4.8 } },
+              { id: 'u1-l3', label: '15/12 10h15', source: 'WhatsApp', values: { hb: 8.9, gb: 13.5, plq: 142, na: 139, k: 4.7, uree: 6.4, creat: 118, tp: 58, tca: 1.32, fib: 1.6, ph: 7.33, paco2: 41, pao2: 86, lactates: 4.6 } }
+            ],
+            clinicalUpdates: [
+              { id: 'u1-c1', time: '15/12 10h20', author: 'Dr MOUDENE Anas', note: 'Remplissage cristalloïdes 1000 mL + Acide tranexamique 1 g IVL, TDM corps entier programmé.', attachments: [] },
+              { id: 'u1-c2', time: '15/12 08h40', author: 'Dr MOUDENE Anas', note: 'Persistance d’une hyperlactatémie à 4,8 mmol/L et légère baisse de l’Hb. Groupe-RAI prélevé en urgence.', attachments: [] }
+            ],
+            imaging: [
+              {
+                id: 'u1-img1', modality: 'TDM / Scanner', title: 'Body-TDM (TDM corps entier injecté)',
+                date: '15/12 09h45', author: 'Dr Berrada (Radiologie)', source: 'PACS / CR validé',
+                indication: 'Bilan lésionnel initial d’un polytraumatisme à haute cinétique.',
+                findings: 'Étage thoracique : contusion parenchymateuse basale gauche modérée sans pneumothorax.\nÉtage abdominal : lacération splénique grade II sans fuite active de produit de contraste.',
+                conclusion: 'Contusion pulmonaire basale gauche + lacération splénique grade II sans saignement actif.'
+              }
+            ]
+          },
+          { id: 'u2', bed: 'Salle 2', name: 'LEFEBVRE Nadia', age: 58, sex: 'F', stayDay: 'H6', status: 'vigilance', dx: 'Douleur thoracique atypique', alert: 'Tropo 48 ng/L ↑', time: 'Il y a 42 min', updateNote: 'ECG sans sus-décalage ST, 2e dosage troponine à H3.' },
+          { id: 'u3', bed: 'Salle 3', name: 'MERCIER Paul', age: 29, sex: 'H', stayDay: 'H3', status: 'stable', dx: 'Colique néphrétique fébrile', alert: null, time: 'Il y a 1 h 15', updateNote: 'Antalgie IV + antibiothérapie probabiliste débutée après ECBU.' }
+        ]
+      },
+      {
+        id: 'reanimation',
+        name: 'Réanimation',
+        subtitle: '5 Box',
+        showSubtitle: true,
+        rooms: ['Box 1', 'Box 2', 'Box 3', 'Box 4', 'Box 5'],
+        icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>',
+        patients: [
+          {
+            id: 'r1', bed: 'Box 1', name: 'BENALI Karim', age: 64, sex: 'H', stayDay: 'J4', status: 'critique',
+            dx: 'Choc septique à point de départ pulmonaire',
+            alert: 'K+ 6,3 mmol/L ↑↑', time: 'Il y a 12 min',
+            updateNote: 'Sevrage noradrénaline à 0,08 µg/kg/min. Correction hyperkaliémie (Gluconate Ca + Insuline-G30%).',
+            labs: [
+              { id: 'r1-l1', label: '12/12 07h30', source: 'Manuel', values: { hb: 11.4, gb: 18.6, plq: 210, na: 138, k: 4.3, uree: 14.2, creat: 168, crp: 245, pct: 14.2, tp: 68, tca: 1.24, fib: 5.8, asat: 64, alat: 52, bili: 19, tropo: 38, bnp: 1420, ph: 7.29, pao2: 71, paco2: 47, lactates: 3.9 } },
+              { id: 'r1-l2', label: '13/12 07h15', source: 'WhatsApp', values: { hb: 11.0, gb: 16.4, plq: 195, na: 139, k: 4.9, uree: 16.5, creat: 192, crp: 196, pct: 9.8, tp: 71, tca: 1.18, fib: 5.4, asat: 52, alat: 46, bili: 17, tropo: 32, bnp: 1180, ph: 7.34, pao2: 79, paco2: 44, lactates: 2.6 } },
+              { id: 'r1-l3', label: '14/12 07h20', source: 'WhatsApp', values: { hb: 10.7, gb: 13.8, plq: 186, na: 140, k: 5.4, uree: 18.0, creat: 214, crp: 128, pct: 5.1, tp: 74, tca: 1.12, fib: 4.7, asat: 43, alat: 39, bili: 15, tropo: 24, bnp: 890, ph: 7.37, pao2: 86, paco2: 42, lactates: 1.8 } },
+              { id: 'r1-l4', label: '15/12 08h15', source: 'WhatsApp', values: { hb: 10.5, gb: 11.9, plq: 182, na: 141, k: 6.3, uree: 17.4, creat: 208, crp: 68, pct: 2.4, tp: 77, tca: 1.09, fib: 4.1, asat: 38, alat: 34, bili: 14, tropo: 19, bnp: 640, ph: 7.39, pao2: 92, paco2: 40, lactates: 1.3 } }
+            ],
+            clinicalUpdates: [
+              {
+                id: 'r1-c1', time: '15/12 08h30', author: 'Dr MOUDENE Anas',
+                note: 'Sevrage progressif Noradrénaline (0,08 µg/kg/min). Hyperkaliémie à 6,3 mmol/L sur bilan WhatsApp du matin : Gluconate de Calcium 1 g IVL + Insuline 10 UI dans G30% + Kayexalate, contrôle K+ à H2.',
+                attachments: [
+                  { id: 'att-ecg-1', name: 'ECG_Benali_1512_08h25.png', kind: 'ECG', mime: 'image/svg+xml', dataUrl: ECG_SAMPLE_DATA_URL }
+                ]
+              },
+              { id: 'r1-c2', time: '14/12 18h10', author: 'Dr MOUDENE Anas', note: 'Amélioration de l’hématose et décroissance franche de la CRP (128 mg/L) et des lactates (1,8). Descente FiO2 de 60% à 45%, PEP maintenue à 8.', attachments: [] },
+              { id: 'r1-c3', time: '13/12 14h20', author: 'Dr MOUDENE Anas', note: 'Majoration de la créatinine à 192 µmol/L avec oligurie relative. Relance diurétique prudente au Furosémide après vérification volémie par ETT.', attachments: [] },
+              { id: 'r1-c4', time: '12/12 09h00', author: 'Dr MOUDENE Anas', note: 'Antibiothérapie probabiliste par Pipéracilline-Tazobactam + Amikacine débutée après hémocultures et LBA. Noradrénaline à 0,25 µg/kg/min.', attachments: [] }
+            ],
+            imaging: [
+              {
+                id: 'r1-img1', modality: 'Radiographie', title: 'Radiographie thoracique au lit (face AP)',
+                date: '15/12 07h00', author: 'Dr Alami (Radiologie)', source: 'PACS / CR validé',
+                indication: 'Réévaluation du foyer pulmonaire basal droit et contrôle des dispositifs invasifs à J4.',
+                findings: 'Sonde d’intubation trachéale en place, extrémité distale à 3,5 cm de la carène. Voie veineuse centrale jugulaire interne droite en projection atrio-cavale supérieure.\nRégression partielle de l’opacité alvéolaire systématisée du lobe inférieur droit comparativement au cliché du 13/12. Comblement minime du cul-de-sac pleural droit sans pneumothorax.',
+                conclusion: 'Régression radiologique partielle de la pneumopathie basale droite. Dispositifs en bonne position, pas de pneumothorax.'
+              },
+              {
+                id: 'r1-img2', modality: 'Échographie / ETT', title: 'Échocardiographie transthoracique (ETT)',
+                date: '13/12 13h45', author: 'Dr MOUDENE Anas', source: 'Au lit du malade',
+                indication: 'Évaluation hémodynamique devant majoration de la créatinine et oligurie relative.',
+                findings: 'Ventricule gauche non dilaté, cinétique globale conservée avec FEVG estimée à 55-60 %. Profil mitral E/A < 1, E/e’ = 7. Ventricule droit non dilaté, TAPSE à 21 mm. Veine cave inférieure à 13 mm avec variabilité respiratoire > 18 %.',
+                conclusion: 'Fonction systolique VG conservée sans surcharge droite. Précharge-dépendance probable justifiant prudence avant déplétion.'
+              },
+              {
+                id: 'r1-img3', modality: 'TDM / Scanner', title: 'TDM thoracique injecté',
+                date: '12/12 10h30', author: 'Dr Berrada (Radiologie)', source: 'PACS / CR validé',
+                indication: 'Choc septique d’origine respiratoire, recherche d’abcédation ou d’embolie pulmonaire associée.',
+                findings: 'Foyer de condensation parenchymateuse alvéolaire étendu du lobe inférieur droit avec bronchogramme aérique, sans excavation ni abcès collecté. Épanchement pleural droit de faible abondance (18 mm). Absence d’embolie pulmonaire.',
+                conclusion: 'Pneumopathie franche lobaire inférieure droite sans abcédation ni embolie pulmonaire.'
+              }
+            ]
+          },
+          {
+            id: 'r2', bed: 'Box 2', name: 'BERNARD Lucas', age: 38, sex: 'H', stayDay: 'J2', status: 'critique',
+            dx: 'Volet costal gauche + déglobulisation post-traumatique',
+            alert: 'Hb 6,8 g/dL ↓↓', time: 'Il y a 1 h 05',
+            updateNote: 'Transfusion de 2 CGR en cours + Acide tranexamique 1 g IVL.',
+            labs: [
+              { id: 'r2-l1', label: '14/12 10h00', source: 'Manuel', values: { hb: 9.6, plq: 175, na: 139, k: 4.1, creat: 88, crp: 42, tp: 76, ph: 7.34, pao2: 74, paco2: 45, lactates: 2.9 } },
+              { id: 'r2-l2', label: '14/12 20h00', source: 'WhatsApp', values: { hb: 8.1, plq: 154, na: 140, k: 4.3, creat: 90, crp: 68, tp: 69, ph: 7.36, pao2: 78, paco2: 43, lactates: 2.4 } },
+              { id: 'r2-l3', label: '15/12 07h45', source: 'WhatsApp', values: { hb: 6.8, plq: 138, na: 140, k: 4.4, creat: 91, crp: 84, tp: 65, ph: 7.37, pao2: 81, paco2: 42, lactates: 2.2 } }
+            ],
+            clinicalUpdates: [
+              { id: 'r2-c1', time: '15/12 08h10', author: 'Dr MOUDENE Anas', note: 'Déglobulisation à 6,8 g/dL : transfusion de 2 CGR O négatif compatibilisés + contrôle Hb post-transfusionnel.', attachments: [] }
+            ],
+            imaging: [
+              {
+                id: 'r2-img1', modality: 'Radiographie', title: 'Radiographie thoracique de contrôle',
+                date: '15/12 06h30', author: 'Dr Alami (Radiologie)', source: 'PACS / CR validé',
+                indication: 'Contrôle après drainage pleural gauche et baisse de l’hémoglobine.',
+                findings: 'Drain thoracique gauche en place en position apicale. Poumon gauche ré-expandu presque complètement.',
+                conclusion: 'Bonne ré-expansion pulmonaire sous drain, pas de récidive d’hémothorax abondant.'
+              }
+            ]
+          },
+          { id: 'r3', bed: 'Box 3', name: 'TOURE Aminata', age: 51, sex: 'F', stayDay: 'J6', status: 'vigilance', dx: 'SDRA modéré', alert: 'CRP 128 mg/L ↑', time: 'Il y a 2 h 10', updateNote: 'Bonne tolérance de la ventilation spontanée, bilan hydrique négatif visé.' },
+          { id: 'r4', bed: 'Box 4', name: 'GIRARD Henri', age: 74, sex: 'H', stayDay: 'J8', status: 'stable', dx: 'Sevrage respiratoire J4', alert: null, time: 'Il y a 3 h 30', updateNote: 'Extubé ce matin sans encombre, kinésithérapie respiratoire efficace.' }
+        ]
+      },
+      {
+        id: 'etage1',
+        name: 'Étage 1',
+        subtitle: 'Chambres 11 à 18',
+        showSubtitle: true,
+        rooms: ['Chambre 11','Chambre 12','Chambre 13','Chambre 14','Chambre 15','Chambre 16','Chambre 17','Chambre 18'],
+        icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-4h6v4"/></svg>',
+        patients: [
+          { id: 'e1-1', bed: 'Chambre 12', name: 'ROUSSEAU Monique', age: 67, sex: 'F', stayDay: 'J2', status: 'stable', dx: 'Post-op prothèse de hanche', alert: null, time: 'Aujourd’hui 09:15', updateNote: 'Premier lever au fauteuil réussi, cicatrice propre.' },
+          { id: 'e1-2', bed: 'Chambre 15', name: 'KHELIFI Youssef', age: 49, sex: 'H', stayDay: 'J3', status: 'vigilance', dx: 'Post-op colectomie droite', alert: 'CRP 132 mg/L ↑', time: 'Aujourd’hui 08:40', updateNote: 'Fébricule post-op J3, contrôle TDM demandé.' }
+        ]
+      },
+      {
+        id: 'etage2',
+        name: 'Étage 2',
+        subtitle: 'Chambres 21 à 28',
+        showSubtitle: true,
+        rooms: ['Chambre 21','Chambre 22','Chambre 23','Chambre 24','Chambre 25','Chambre 26','Chambre 27','Chambre 28'],
+        icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 21h18M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16M9 9h2m4 0h2m-8 4h2m4 0h2"/></svg>',
+        patients: [
+          { id: 'e2-1', bed: 'Chambre 22', name: 'LAMBERT Suzanne', age: 79, sex: 'F', stayDay: 'J4', status: 'vigilance', dx: 'Décompensation cardiaque', alert: 'Créat 162 µmol/L ↑', time: 'Aujourd’hui 08:10', updateNote: 'Réponse diurétique satisfaisante sous Furosémide IV.' },
+          { id: 'e2-2', bed: 'Chambre 26', name: 'PETIT Antoine', age: 61, sex: 'H', stayDay: 'J1', status: 'stable', dx: 'Bilan pré-opératoire programmé', alert: null, time: 'Hier 18:20', updateNote: 'Consultation pré-anesthésique validée.' }
+        ]
+      },
+      {
+        id: 'usi',
+        name: 'USI',
+        subtitle: 'Unité de soins intensifs',
+        showSubtitle: true,
+        rooms: ['Box 1', 'Box 2', 'Box 3', 'Box 4'],
+        icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12h6M12 9v6"/></svg>',
+        patients: [
+          { id: 'usi1', bed: 'Box 1', name: 'MOREAU Claire', age: 71, sex: 'F', stayDay: 'J2', status: 'stable', dx: 'Post-op RVA biologique', alert: null, time: 'Aujourd’hui 10:05', updateNote: 'Drains taris, ablation envisagée cet après-midi.' },
+          { id: 'usi2', bed: 'Box 2', name: 'DUPUIS Marc', age: 66, sex: 'H', stayDay: 'J3', status: 'vigilance', dx: 'Pancréatite aiguë stade E', alert: 'CRP 184 mg/L ↑', time: 'Aujourd’hui 07:50', updateNote: 'Hydratation adaptée, douleur contrôlée sous PCA Morphine.' }
+        ]
+      },
+      {
+        id: 'maternite',
+        name: 'Maternité',
+        subtitle: 'Obstétrique & Salle de naissance',
+        showSubtitle: false,
+        rooms: ['Chambre 1', 'Chambre 2', 'Chambre 3', 'Chambre 4'],
+        icon: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/></svg>',
+        patients: [
+          {
+            id: 'm1', bed: 'Chambre 1', name: 'AMARI Salima', age: 31, sex: 'F', stayDay: 'J2', status: 'vigilance',
+            dx: 'Pré-éclampsie modérée à 35 SA',
+            alert: 'Plq 112 G/L ↓', time: 'Aujourd’hui 09:45',
+            updateNote: 'Nicardipine orale poursuivie, bilan HELLP toutes les 12 h.',
+            labs: [
+              { id: 'm1-l1', label: '14/12 09h00', source: 'Manuel', values: { hb: 11.8, plq: 138, creat: 68, crp: 12, tp: 92, asat: 34, alat: 31, bili: 11 } },
+              { id: 'm1-l2', label: '14/12 21h00', source: 'WhatsApp', values: { hb: 11.6, plq: 124, creat: 74, crp: 14, tp: 89, asat: 48, alat: 44, bili: 13 } },
+              { id: 'm1-l3', label: '15/12 09h00', source: 'WhatsApp', values: { hb: 11.5, plq: 112, creat: 79, crp: 15, tp: 88, asat: 58, alat: 51, bili: 15 } }
+            ],
+            clinicalUpdates: [
+              { id: 'm1-c1', time: '15/12 09h45', author: 'Dr MOUDENE Anas', note: 'Légère tendance à la baisse des plaquettes (112 G/L) et cytolyse modérée (ASAT 58 UI/L). Pas de céphalées ni barre épigastrique.', attachments: [] }
+            ],
+            imaging: [
+              {
+                id: 'm1-img1', modality: 'Échographie / ETT', title: 'Échographie obstétricale & Doppler fœto-placentaire',
+                date: '15/12 09h15', author: 'Dr Chraïbi (Gynéco-Obst.)', source: 'Compte rendu validé',
+                indication: 'Surveillance du bien-être fœtal dans un contexte de pré-éclampsie à 35 SA.',
+                findings: 'Grossesse monofœtale évolutive, présentation céphalique, activité cardiaque régulière à 142 bpm. Doppler ombilical normal (IR 0,62).',
+                conclusion: 'Bien-être fœtal conservé à 35 SA, absence de signe Doppler de souffrance fœtale chronique.'
+              }
+            ]
+          },
+          { id: 'm2', bed: 'Chambre 2', name: 'FAURE Camille', age: 27, sex: 'F', stayDay: 'J1', status: 'stable', dx: 'Post-césarienne sous rachianesthésie', alert: null, time: 'Aujourd’hui 08:00', updateNote: 'Suites simples, reprise transit normale.' }
+        ]
+      }
+    ];
+
+    function ensureRichPatient(p) {
+      if (!p.stayDay) p.stayDay = 'J2';
+      if (!p.labs) {
+        const isVigil = p.status === 'vigilance';
+        p.labs = [
+          { id: `${p.id}-l1`, label: '13/12 08h00', source: 'Manuel', values: { hb: 12.6, gb: isVigil ? 13.4 : 8.2, plq: 235, na: 139, k: 4.1, uree: 6.2, creat: isVigil ? 132 : 84, crp: isVigil ? 96 : 18, tp: 88, tca: 1.05, fib: 3.4, asat: 26, alat: 24, bili: 11, tropo: 10 } },
+          { id: `${p.id}-l2`, label: '15/12 08h00', source: 'WhatsApp', values: { hb: 12.3, gb: isVigil ? 12.1 : 7.4, plq: 248, na: 140, k: 4.1, uree: 6.8, creat: isVigil ? 156 : 80, crp: isVigil ? 128 : 11, tp: 91, tca: 1.02, fib: 3.1, asat: 24, alat: 21, bili: 10, tropo: 9 } }
+        ];
+      }
+      if (!p.clinicalUpdates) {
+        p.clinicalUpdates = [
+          { id: `${p.id}-c1`, time: p.time || 'Aujourd’hui 09h00', author: 'Dr MOUDENE Anas', note: p.updateNote || 'État clinique stable, poursuite de la surveillance.', attachments: [] }
+        ];
+      }
+      if (!p.imaging) {
+        p.imaging = [
+          {
+            id: `${p.id}-img1`, modality: 'Radiographie', title: 'Radiographie thoracique de référence',
+            date: '14/12 10h00', author: 'Dr Alami (Radiologie)', source: 'PACS / CR validé',
+            indication: `Bilan d’imagerie initial — ${p.dx}`,
+            findings: 'Silhouette cardio-médiastinale de taille normale. Parenchyme pulmonaire clair, culs-de-sac pleuraux libres.',
+            conclusion: 'Examen thoracique sans anomalie pleuro-parenchymateuse aiguë évolutive.'
+          }
+        ];
+      }
+    }
+    SERVICES.forEach((s) => s.patients.forEach(ensureRichPatient));
+
+    const SESSION_STORAGE_KEY = 'venus_session_v1';
+    const ACCOUNTS_STORAGE_KEY = 'venus_accounts_v1';
+    const DEFAULT_DOCTOR = {
+      name: 'Dr MOUDENE Anas',
+      shortGreeting: 'Dr ANAS',
+      role: 'Anesthésiste-Réanimateur',
+      username: 'Dr MOUDENE Anas'
+    };
+
+    function loadStoredAccounts() {
+      try {
+        const raw = localStorage.getItem(ACCOUNTS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch {}
+      return [{ ...DEFAULT_DOCTOR }];
+    }
+
+    function saveStoredAccounts(accounts) {
+      try { localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(accounts)); } catch {}
+    }
+
+    function loadRememberedSession() {
+      try {
+        const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.remembered === false) return null;
+          if (parsed && parsed.remembered === true && parsed.account) return parsed.account;
+        }
+      } catch {}
+      // Par défaut sur ce poste : session déjà active pour Dr MOUDENE Anas (accès rapide au clic sur le logo médecin)
+      return { ...DEFAULT_DOCTOR };
+    }
+
+    function saveRememberedSession(remembered, account) {
+      try {
+        localStorage.setItem(
+          SESSION_STORAGE_KEY,
+          JSON.stringify({ remembered: Boolean(remembered), account: remembered ? account : null })
+        );
+      } catch {}
+    }
+
+    const initialAccounts = loadStoredAccounts();
+    const initialRemembered = loadRememberedSession();
+
+    const state = {
+      authenticated: false, // Commence sur la page d'identification !
+      accounts: initialAccounts,
+      rememberedAccount: initialRemembered,
+      currentUser: initialRemembered ? { ...initialRemembered } : { ...DEFAULT_DOCTOR },
+      authMode: initialRemembered ? 'quick' : 'login', // 'quick' | 'login' | 'register'
+      loginShowPwd: false,
+      regShowPwd: false,
+      loginRemember: true,
+      loginNotice: '',
+
+      view: 'home', // 'home' | 'patient' | 'whatsapp' | 'archives'
+      selectedServiceId: 'reanimation',
+      selectedPatientId: 'r1',
+      activeTab: 'updates', // 'updates' | 'labs' | 'imaging'
+      expandedServices: new Set(['reanimation', 'urgences']),
+      searchQuery: '',
+      notifOpen: false,
+
+      waStep: 'qr', // 'qr' | 'select_chats' | 'ready'
+      discussions: WA_DISCUSSIONS.map((d) => ({ ...d })),
+      queue: WHATSAPP_QUEUE.map((q) => ({ ...q, values: q.values.map((v) => ({ ...v })) })),
+      selectedQueueId: WHATSAPP_QUEUE[0].id,
+      showRawText: false,
+
+      labGroupFilter: 'Tous',
+      onlyAbnormal: false,
+      imagingModalityFilter: 'Toutes',
+      selectedImagingId: null,
+
+      draftNoteHtml: '',
+      draftAttachments: [],
+      previewAttachment: null,
+
+      archivedPatients: [],
+      modal: null, // null | 'new_patient' | 'new_lab' | 'new_imaging' | 'transfer' | 'discharge' | 'preview_attachment'
+      toastMessage: '',
+      toastHtmlAction: ''
+    };
+
+    let savedEditorRange = null;
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function showToast(msg, actionHtml = '') {
+      state.toastMessage = msg;
+      state.toastHtmlAction = actionHtml;
+      renderAll();
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => {
+        state.toastMessage = '';
+        state.toastHtmlAction = '';
+        renderAll();
+      }, 4500);
+    }
+
+    function getValueFlag(code, val) {
+      const def = PARAM_MAP[code];
+      if (!def || val === undefined || val === null || val === '') return 'normal';
+      const num = Number(val);
+      if (Number.isNaN(num)) return 'normal';
+      if (def.critHigh && num >= def.critHigh) return 'critical_high';
+      if (def.critLow && num <= def.critLow) return 'critical_low';
+      if (num > def.max) return 'high';
+      if (num < def.min) return 'low';
+      return 'normal';
+    }
+
+    function formatVal(code, val) {
+      if (val === undefined || val === null || val === '') return '—';
+      const def = PARAM_MAP[code];
+      const num = Number(val);
+      if (Number.isNaN(num) || !def) return String(val);
+      return num.toFixed(def.decimals).replace('.', ',');
+    }
+
+    function allPatientsFlat() {
+      const list = [];
+      SERVICES.forEach((s) => s.patients.forEach((p) => list.push({ service: s, patient: p })));
+      return list;
+    }
+
+    function getCurrentPatientContext() {
+      return allPatientsFlat().find((x) => x.patient.id === state.selectedPatientId) || null;
+    }
+
+    function statusDotHtml(status) {
+      if (status === 'critique') return '<span class="w-2 h-2 rounded-full bg-red-500 shrink-0"></span>';
+      if (status === 'vigilance') return '<span class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>';
+      return '<span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>';
+    }
+
+    function statusLabel(status) {
+      if (status === 'critique') return 'Critique';
+      if (status === 'vigilance') return 'Vigilance';
+      return 'Stable';
+    }
+
+    function statusPillClasses(status) {
+      if (status === 'critique') return 'bg-red-600/12 text-red-700 border-red-600/25';
+      if (status === 'vigilance') return 'bg-amber-500/15 text-amber-800 border-amber-500/30';
+      return 'bg-emerald-600/12 text-emerald-800 border-emerald-600/25';
+    }
+
+    function flagBadgeHtml(flag) {
+      if (flag === 'critical_high' || flag === 'critical_low') {
+        return `<span class="rounded px-1.5 py-0.5 text-xs font-bold bg-red-600 text-white">${flag === 'critical_high' ? 'CRITIQUE ↑↑' : 'CRITIQUE ↓↓'}</span>`;
+      }
+      if (flag === 'high' || flag === 'low') {
+        return `<span class="rounded px-1.5 py-0.5 text-xs font-semibold bg-amber-500/20 text-amber-900">${flag === 'high' ? 'Haut ↑' : 'Bas ↓'}</span>`;
+      }
+      return `<span class="rounded px-1.5 py-0.5 text-xs font-medium" style="background-color: var(--card-subtle); color: var(--ink-muted);">Normal</span>`;
+    }
+
+    // ---- 1. Identification Actions ----
+
+    function setAuthMode(mode) {
+      state.authMode = mode;
+      state.loginNotice = '';
+      renderAll();
+    }
+
+    function openRememberedSession() {
+      const account = state.rememberedAccount || DEFAULT_DOCTOR;
+      state.currentUser = { ...account };
+      state.authenticated = true;
+      state.loginNotice = '';
+      state.view = 'home';
+      renderAll();
+    }
+
+    function handleLoginSubmit(e) {
+      e.preventDefault();
+      const userInput = document.getElementById('login-user');
+      const pwdInput = document.getElementById('login-pwd');
+      const identifier = (userInput ? userInput.value : '').trim();
+      const pwd = pwdInput ? pwdInput.value : '';
+
+      if (!identifier || !pwd) {
+        state.loginNotice = 'Veuillez renseigner votre identifiant et votre mot de passe.';
+        renderAll();
+        return;
+      }
+
+      const lower = identifier.toLowerCase();
+      const found = state.accounts.find(
+        (a) => (a.username || '').toLowerCase() === lower || (a.name || '').toLowerCase() === lower
+      );
+
+      let profile;
+      if (found) {
+        profile = { ...found };
+      } else if (lower.includes('moudene') || lower === 'anas') {
+        profile = { ...DEFAULT_DOCTOR };
+      } else {
+        profile = {
+          name: identifier,
+          shortGreeting: identifier,
+          role: 'Anesthésiste-Réanimateur',
+          username: identifier
+        };
+      }
+
+      state.currentUser = profile;
+      if (state.loginRemember) {
+        state.rememberedAccount = { ...profile };
+        saveRememberedSession(true, state.rememberedAccount);
+      } else {
+        state.rememberedAccount = null;
+        saveRememberedSession(false, null);
+      }
+
+      state.authenticated = true;
+      state.loginNotice = '';
+      state.view = 'home';
+      renderAll();
+    }
+
+    function handleRegisterSubmit(e) {
+      e.preventDefault();
+      const name = (document.getElementById('reg-name')?.value || '').trim();
+      const role = (document.getElementById('reg-role')?.value || '').trim() || 'Médecin';
+      const username = (document.getElementById('reg-user')?.value || '').trim();
+      const pwd = document.getElementById('reg-pwd')?.value || '';
+      const pwdConfirm = document.getElementById('reg-pwd-confirm')?.value || '';
+
+      if (!name || !username || !pwd) {
+        state.loginNotice = 'Veuillez remplir le nom complet, l’identifiant et le mot de passe.';
+        renderAll();
+        return;
+      }
+
+      if (pwd !== pwdConfirm) {
+        state.loginNotice = 'Les deux mots de passe ne correspondent pas.';
+        renderAll();
+        return;
+      }
+
+      const newAccount = {
+        name,
+        shortGreeting: name,
+        role,
+        username
+      };
+
+      const existingIdx = state.accounts.findIndex(
+        (a) => (a.username || '').toLowerCase() === username.toLowerCase()
+      );
+      if (existingIdx >= 0) {
+        state.accounts[existingIdx] = newAccount;
+      } else {
+        state.accounts.push(newAccount);
+      }
+      saveStoredAccounts(state.accounts);
+
+      state.currentUser = { ...newAccount };
+      state.rememberedAccount = { ...newAccount };
+      saveRememberedSession(true, state.rememberedAccount);
+
+      state.authenticated = true;
+      state.loginNotice = '';
+      state.view = 'home';
+      showToast(`Compte créé et connecté : ${name}`);
+    }
+
+    function closeAppKeepingSession() {
+      state.authenticated = false;
+      state.authMode = state.rememberedAccount ? 'quick' : 'login';
+      state.loginNotice = '';
+      state.notifOpen = false;
+      state.modal = null;
+      renderModal();
+      renderAll();
+    }
+
+    function lockSession() {
+      closeAppKeepingSession();
+    }
+
+    function logoutSession() {
+      state.rememberedAccount = null;
+      saveRememberedSession(false, null);
+      state.authenticated = false;
+      state.authMode = 'login';
+      state.loginNotice = '';
+      state.notifOpen = false;
+      state.modal = null;
+      renderModal();
+      renderAll();
+    }
+
+    function doctorLogoSvg() {
+      return `
+        <svg class="w-14 h-14" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <circle cx="32" cy="20" r="9.5" stroke="#F4EFE6" stroke-width="2.6" />
+          <path d="M14 51c0-9.4 8.1-16.5 18-16.5S50 41.6 50 51" stroke="#F4EFE6" stroke-width="2.6" stroke-linecap="round" />
+          <path d="M23.5 36.5v6.2a8.5 8.5 0 0 0 17 0v-4.2" stroke="#F4EFE6" stroke-width="2.4" stroke-linecap="round" />
+          <circle cx="40.5" cy="37" r="2.6" fill="#F4EFE6" />
+          <path d="M32 10.5v5M29.5 13h5" stroke="#F4EFE6" stroke-width="2.2" stroke-linecap="round" />
+        </svg>
+      `;
+    }
+
+    function renderLoginScreen() {
+      const hasRemembered = Boolean(state.rememberedAccount);
+      const mode = state.authMode === 'register'
+        ? 'register'
+        : (state.authMode === 'quick' && hasRemembered ? 'quick' : 'login');
+
+      let rightCardHtml = '';
+
+      if (mode === 'quick') {
+        const doc = state.rememberedAccount;
+        rightCardHtml = `
+          <div
+            data-zone="Formulaire d'identification"
+            class="w-full max-w-md rounded-3xl border shadow-xl p-7 md:p-8 space-y-6"
+            style="background-color: var(--card-bg); border-color: var(--card-border);"
+          >
+            <div class="space-y-1">
+              <div class="text-xs font-bold uppercase tracking-wider" style="color: #3C5C37;">Accès rapide</div>
+              <h2 class="text-2xl font-bold tracking-tight">Ouvrir VENUS</h2>
+              <p class="text-xs" style="color: var(--ink-muted);">
+                Session active sur ce poste — cliquez sur votre profil médecin pour entrer.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onclick="openRememberedSession()"
+              class="group w-full rounded-2xl border p-6 flex flex-col items-center text-center gap-3.5 cursor-pointer transition-all hover:shadow-lg hover:border-[#3C5C37]"
+              style="background-color: var(--canvas-bg); border-color: var(--card-border);"
+            >
+              <div
+                class="w-24 h-24 rounded-full flex items-center justify-center shadow-md ring-4 ring-[#3C5C37]/15 transition-transform duration-200 group-hover:scale-105 group-hover:ring-[#3C5C37]/30"
+                style="background-color: #3C5C37;"
+              >
+                ${doctorLogoSvg()}
+              </div>
+              <div class="space-y-0.5">
+                <div class="text-lg font-bold tracking-tight" style="color: var(--ink);">${escapeHtml(doc.name)}</div>
+                <div class="text-xs font-medium" style="color: var(--ink-muted);">${escapeHtml(doc.role || 'Anesthésiste-Réanimateur')}</div>
+              </div>
+              <span
+                class="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-opacity group-hover:opacity-90"
+                style="background-color: var(--accent); color: #FCF9F3;"
+              >
+                Cliquer pour ouvrir VENUS →
+              </span>
+            </button>
+
+            <div class="flex items-center justify-between text-xs pt-1">
+              <button
+                type="button"
+                onclick="logoutSession()"
+                class="font-semibold hover:underline cursor-pointer text-red-700"
+              >
+                Se déconnecter
+              </button>
+              <button
+                type="button"
+                onclick="setAuthMode('login')"
+                class="font-semibold hover:underline cursor-pointer"
+                style="color: #3C5C37;"
+              >
+                Autre compte
+              </button>
+            </div>
+
+            <div class="pt-4 border-t flex items-center justify-between gap-3 text-xs" style="border-color: var(--card-border);">
+              <span style="color: var(--ink-muted);">Vous n’avez pas encore de compte ?</span>
+              <button
+                type="button"
+                onclick="setAuthMode('register')"
+                class="rounded-lg border px-3 py-1.5 font-semibold cursor-pointer hover:opacity-85 shrink-0"
+                style="background-color: var(--card-subtle); border-color: var(--card-border); color: var(--ink);"
+              >
+                Créer un compte
+              </button>
+            </div>
+          </div>
+        `;
+      } else if (mode === 'register') {
+        rightCardHtml = `
+          <form
+            data-zone="Formulaire d'identification"
+            onsubmit="handleRegisterSubmit(event)"
+            class="w-full max-w-md rounded-3xl border shadow-xl p-7 md:p-8 space-y-5"
+            style="background-color: var(--card-bg); border-color: var(--card-border);"
+          >
+            <div class="space-y-1">
+              <div class="text-xs font-bold uppercase tracking-wider" style="color: #3C5C37;">Nouveau compte</div>
+              <h2 class="text-2xl font-bold tracking-tight">Créer un compte VENUS</h2>
+              <p class="text-xs" style="color: var(--ink-muted);">Créez votre accès praticien local sur ce poste.</p>
+            </div>
+
+            <div class="space-y-3 text-xs">
+              <div>
+                <label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Nom complet</label>
+                <input
+                  id="reg-name"
+                  type="text"
+                  placeholder="Ex. Dr BENJELLOUN Salma"
+                  required
+                  class="w-full rounded-xl border px-3.5 py-2.5 text-sm font-medium outline-none"
+                  style="background-color: var(--canvas-bg); border-color: var(--card-border);"
+                />
+              </div>
+
+              <div>
+                <label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Spécialité / Fonction</label>
+                <input
+                  id="reg-role"
+                  type="text"
+                  value="Anesthésiste-Réanimateur"
+                  class="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none"
+                  style="background-color: var(--canvas-bg); border-color: var(--card-border);"
+                />
+              </div>
+
+              <div>
+                <label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Identifiant</label>
+                <input
+                  id="reg-user"
+                  type="text"
+                  placeholder="Ex. dr.benjelloun"
+                  required
+                  class="w-full rounded-xl border px-3.5 py-2.5 text-sm font-medium outline-none"
+                  style="background-color: var(--canvas-bg); border-color: var(--card-border);"
+                />
+              </div>
+
+              <div>
+                <label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Mot de passe</label>
+                <div class="relative">
+                  <input
+                    id="reg-pwd"
+                    type="${state.regShowPwd ? 'text' : 'password'}"
+                    placeholder="Choisir un mot de passe"
+                    required
+                    class="w-full rounded-xl border pl-3.5 pr-20 py-2.5 text-sm outline-none"
+                    style="background-color: var(--canvas-bg); border-color: var(--card-border);"
+                  />
+                  <button
+                    type="button"
+                    onclick="state.regShowPwd = !state.regShowPwd; renderAll();"
+                    class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold px-2 py-1 rounded cursor-pointer"
+                    style="color: var(--ink-muted);"
+                  >
+                    ${state.regShowPwd ? 'Masquer' : 'Afficher'}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Confirmer le mot de passe</label>
+                <input
+                  id="reg-pwd-confirm"
+                  type="${state.regShowPwd ? 'text' : 'password'}"
+                  placeholder="Confirmer le mot de passe"
+                  required
+                  class="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none"
+                  style="background-color: var(--canvas-bg); border-color: var(--card-border);"
+                />
+              </div>
+            </div>
+
+            ${
+              state.loginNotice
+                ? `<div class="rounded-xl border px-3 py-2 text-xs text-red-800" style="background-color: #FEF2F2; border-color: #FECACA;">${escapeHtml(state.loginNotice)}</div>`
+                : ''
+            }
+
+            <button
+              type="submit"
+              class="w-full rounded-xl px-4 py-3 text-sm font-semibold cursor-pointer transition-opacity hover:opacity-90"
+              style="background-color: var(--accent); color: #FCF9F3;"
+            >
+              Créer mon compte et ouvrir VENUS →
+            </button>
+
+            <div class="pt-4 border-t flex items-center justify-between gap-3 text-xs" style="border-color: var(--card-border);">
+              <span style="color: var(--ink-muted);">Vous avez déjà un compte ?</span>
+              <button
+                type="button"
+                onclick="setAuthMode('login')"
+                class="font-semibold hover:underline cursor-pointer"
+                style="color: #3C5C37;"
+              >
+                Se connecter
+              </button>
+            </div>
+          </form>
+        `;
+      } else {
+        rightCardHtml = `
+          <form
+            data-zone="Formulaire d'identification"
+            onsubmit="handleLoginSubmit(event)"
+            class="w-full max-w-md rounded-3xl border shadow-xl p-7 md:p-8 space-y-5"
+            style="background-color: var(--card-bg); border-color: var(--card-border);"
+          >
+            <div class="space-y-1">
+              <div class="text-xs font-bold uppercase tracking-wider" style="color: #3C5C37;">Accès praticien</div>
+              <h2 class="text-2xl font-bold tracking-tight">Connexion à VENUS</h2>
+              <p class="text-xs" style="color: var(--ink-muted);">Identifiez-vous pour accéder aux dossiers malades.</p>
+            </div>
+
+            <div class="space-y-3.5 text-xs">
+              <div>
+                <label class="block mb-1.5 font-semibold" style="color: var(--ink-muted);">Identifiant</label>
+                <input
+                  id="login-user"
+                  type="text"
+                  value="Dr MOUDENE Anas"
+                  required
+                  class="w-full rounded-xl border px-3.5 py-2.5 text-sm font-medium outline-none"
+                  style="background-color: var(--canvas-bg); border-color: var(--card-border);"
+                />
+              </div>
+
+              <div>
+                <div class="flex items-center justify-between mb-1.5">
+                  <label class="font-semibold" style="color: var(--ink-muted);">Mot de passe / Code PIN</label>
+                  <button
+                    type="button"
+                    onclick="state.loginNotice='Compte local Windows : aucun serveur externe. Code de test : 1234'; renderAll();"
+                    class="text-[11px] font-semibold hover:underline cursor-pointer"
+                    style="color: #3C5C37;"
+                  >
+                    Mot de passe oublié ?
+                  </button>
+                </div>
+                <div class="relative">
+                  <input
+                    id="login-pwd"
+                    type="${state.loginShowPwd ? 'text' : 'password'}"
+                    value="venus2026"
+                    required
+                    class="w-full rounded-xl border pl-3.5 pr-20 py-2.5 text-sm outline-none"
+                    style="background-color: var(--canvas-bg); border-color: var(--card-border);"
+                  />
+                  <button
+                    type="button"
+                    onclick="state.loginShowPwd = !state.loginShowPwd; renderAll();"
+                    class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold px-2 py-1 rounded cursor-pointer"
+                    style="color: var(--ink-muted);"
+                  >
+                    ${state.loginShowPwd ? 'Masquer' : 'Afficher'}
+                  </button>
+                </div>
+              </div>
+
+              <label class="flex items-start gap-2 text-xs cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  ${state.loginRemember ? 'checked' : ''}
+                  onchange="state.loginRemember = this.checked"
+                  class="mt-0.5 rounded accent-[#3C5C37] cursor-pointer"
+                />
+                <span>
+                  <span class="font-medium">Rester connecté sur ce poste Windows</span>
+                  <span class="block text-[11px]" style="color: var(--ink-muted);">
+                    Accès en 1 clic par logo médecin aux prochaines ouvertures (sauf déconnexion).
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            ${
+              state.loginNotice
+                ? `<div class="rounded-xl border px-3 py-2 text-xs" style="background-color: var(--card-subtle); border-color: var(--card-border);">${escapeHtml(state.loginNotice)}</div>`
+                : ''
+            }
+
+            <button
+              type="submit"
+              class="w-full rounded-xl px-4 py-3 text-sm font-semibold cursor-pointer transition-opacity hover:opacity-90"
+              style="background-color: var(--accent); color: #FCF9F3;"
+            >
+              Se connecter à VENUS →
+            </button>
+
+            ${
+              hasRemembered
+                ? `<div class="text-center text-xs">
+                     <button type="button" onclick="setAuthMode('quick')" class="font-semibold hover:underline cursor-pointer" style="color: #3C5C37;">
+                       ← Retour au profil rapide (${escapeHtml(state.rememberedAccount.name)})
+                     </button>
+                   </div>`
+                : ''
+            }
+
+            <div class="pt-4 border-t flex items-center justify-between gap-3 text-xs" style="border-color: var(--card-border);">
+              <span style="color: var(--ink-muted);">Vous n’avez pas encore de compte ?</span>
+              <button
+                type="button"
+                onclick="setAuthMode('register')"
+                class="rounded-lg border px-3 py-1.5 font-semibold cursor-pointer hover:opacity-85 shrink-0"
+                style="background-color: var(--card-subtle); border-color: var(--card-border); color: var(--ink);"
+              >
+                Créer un compte
+              </button>
+            </div>
+          </form>
+        `;
+      }
+
+      return `
+        <div data-zone="Page d'identification" class="min-h-screen flex flex-col lg:flex-row">
+          <!-- Left Brand Panel (Vert Olive) -->
+          <div
+            data-zone="Logo VENUS — Identification"
+            class="lg:w-[44%] px-8 py-12 flex flex-col items-center justify-center text-center border-b lg:border-b-0 lg:border-r"
+            style="background-color: var(--sidebar-bg); color: var(--sidebar-text); border-color: var(--sidebar-border);"
+          >
+            <img src="${LOGO_BEIGE}" alt="VENUS" class="w-48 md:w-56 h-auto select-none mb-5" />
+            <div class="text-2xl font-bold tracking-wide">Venus 1.0</div>
+          </div>
+
+          <!-- Right Login Form Panel (Beige) -->
+          <div class="flex-1 flex items-center justify-center p-6 md:p-12 pb-24">
+            ${rightCardHtml}
+          </div>
+        </div>
+      `;
+    }
+
+    // ---- Navigation & Sidebar ----
+
+    function goHome() {
+      state.view = 'home';
+      state.notifOpen = false;
+      renderAll();
+    }
+
+    function toggleService(serviceId) {
+      if (state.expandedServices.has(serviceId)) state.expandedServices.delete(serviceId);
+      else state.expandedServices.add(serviceId);
+      renderSidebar();
+    }
+
+    function selectPatient(serviceId, patientId, targetTab = 'updates') {
+      state.view = 'patient';
+      state.selectedServiceId = serviceId;
+      state.selectedPatientId = patientId;
+      state.activeTab = targetTab;
+      state.expandedServices.add(serviceId);
+      state.selectedImagingId = null;
+      state.imagingModalityFilter = 'Toutes';
+      state.draftNoteHtml = '';
+      state.draftAttachments = [];
+      state.notifOpen = false;
+      renderAll();
+    }
+
+    function handleSearch(q) {
+      state.searchQuery = q.trim().toLowerCase();
+      if (state.searchQuery) {
+        SERVICES.forEach((srv) => {
+          const matches = srv.patients.some((p) => (p.name + ' ' + p.bed + ' ' + p.dx).toLowerCase().includes(state.searchQuery));
+          if (matches) state.expandedServices.add(srv.id);
+        });
+      }
+      renderSidebar();
+    }
+
+    function toggleNotifs(e) {
+      if (e) e.stopPropagation();
+      state.notifOpen = !state.notifOpen;
+      renderWorkspace();
+    }
+
+    function renderSidebar() {
+      const nav = document.getElementById('services-nav');
+      if (!nav) return;
+      const q = state.searchQuery;
+
+      nav.innerHTML = SERVICES.map((srv) => {
+        const filtered = q
+          ? srv.patients.filter((p) => (p.name + ' ' + p.bed + ' ' + p.dx).toLowerCase().includes(q))
+          : srv.patients;
+
+        const isExpanded = state.expandedServices.has(srv.id);
+        const subList = isExpanded
+          ? `
+            <div class="mt-1 ml-3 pl-2.5 border-l space-y-1 py-1" style="border-color: var(--sidebar-border);">
+              ${
+                filtered.length === 0
+                  ? '<div class="px-2 py-1.5 text-xs opacity-70">Aucun malade</div>'
+                  : filtered.map((p) => {
+                      const active = state.view === 'patient' && state.selectedPatientId === p.id;
+                      return `
+                        <button
+                          type="button"
+                          onclick="selectPatient('${srv.id}', '${p.id}')"
+                          class="w-full text-left rounded-lg px-2.5 py-2 transition-colors cursor-pointer flex items-center justify-between gap-2"
+                          style="background-color: ${active ? 'var(--sidebar-surface)' : 'transparent'}; border: 1px solid ${active ? 'var(--sidebar-border)' : 'transparent'};"
+                        >
+                          <div class="min-w-0">
+                            <div class="flex items-center gap-1.5 text-xs font-semibold truncate">
+                              ${statusDotHtml(p.status)}
+                              <span class="truncate">${escapeHtml(p.name)}</span>
+                            </div>
+                            <div class="text-xs opacity-75 truncate pl-3.5 tabular-nums">${escapeHtml(p.bed)} · ${p.age} ans</div>
+                          </div>
+                        </button>
+                      `;
+                    }).join('')
+              }
+            </div>
+          `
+          : '';
+
+        return `
+          <div data-zone="Service : ${escapeHtml(srv.name)}">
+            <button
+              type="button"
+              onclick="toggleService('${srv.id}')"
+              class="w-full rounded-lg px-3 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+              style="background-color: ${isExpanded ? 'var(--sidebar-surface)' : 'transparent'};"
+            >
+              <span class="flex items-center gap-2.5 min-w-0">
+                <span class="opacity-85 shrink-0">${srv.icon}</span>
+                <span class="min-w-0">
+                  <span class="block text-sm font-semibold truncate">${escapeHtml(srv.name)}</span>
+                  ${srv.showSubtitle ? `<span class="block text-xs opacity-75 truncate">${escapeHtml(srv.subtitle)}</span>` : ''}
+                </span>
+              </span>
+              <span class="flex items-center gap-2 shrink-0">
+                <span class="tabular-nums rounded-full px-2 py-0.5 text-xs font-semibold" style="background-color: var(--badge-bg); color: var(--badge-text);">
+                  ${srv.patients.length}
+                </span>
+                <svg class="w-4 h-4 opacity-80 transition-transform duration-150 ${isExpanded ? 'rotate-90' : ''}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path d="m9 18 6-6-6-6"/>
+                </svg>
+              </span>
+            </button>
+            ${subList}
+          </div>
+        `;
+      }).join('');
+    }
+
+    // ---- 2. Accueil Header ----
+
+    function renderTopHeaderBar() {
+      const alerts = allPatientsFlat().filter(({ patient }) => patient.alert);
+      const queueCount = state.queue.length;
+      const connected = state.waStep !== 'qr';
+
+      return `
+        <header data-zone="En-tête d'accueil" class="space-y-4">
+          <h1 class="text-2xl md:text-3xl font-bold tracking-tight" style="color: var(--ink);">
+            Bonjour ${escapeHtml((state.currentUser && (state.currentUser.shortGreeting || state.currentUser.name)) || 'Dr ANAS')}
+          </h1>
+
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <!-- Left Actions -->
+            <div class="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onclick="openModal('new_patient')"
+                class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90"
+                style="background-color: var(--accent); color: #FBF8F2;"
+              >
+                + Nouveau malade
+              </button>
+
+              <button
+                type="button"
+                onclick="state.view = 'whatsapp'; state.notifOpen = false; renderAll();"
+                class="rounded-xl border px-3.5 py-2 text-xs font-semibold flex items-center gap-2 cursor-pointer transition-opacity hover:opacity-85"
+                style="background-color: ${state.view === 'whatsapp' ? 'var(--accent)' : 'var(--card-bg)'}; border-color: ${state.view === 'whatsapp' ? 'var(--accent)' : 'var(--card-border)'}; color: ${state.view === 'whatsapp' ? '#FBF8F2' : 'var(--ink)'};"
+              >
+                <span class="w-2 h-2 rounded-full ${connected ? 'bg-emerald-500' : 'bg-amber-400'}"></span>
+                <span>Synchro WhatsApp</span>
+                ${
+                  queueCount > 0
+                    ? `<span class="tabular-nums rounded-full px-1.5 py-0.5 text-xs font-bold ${state.view === 'whatsapp' ? 'bg-white/20 text-white' : 'bg-emerald-600/15 text-emerald-800'}">${queueCount}</span>`
+                    : ''
+                }
+              </button>
+            </div>
+
+            <!-- Far Right: Alertes biologiques -->
+            <div class="relative" data-zone="Alertes biologiques">
+              <button
+                type="button"
+                onclick="toggleNotifs(event)"
+                class="rounded-xl border px-3.5 py-2 text-xs font-semibold flex items-center gap-2 cursor-pointer transition-opacity hover:opacity-85"
+                style="background-color: var(--card-bg); border-color: var(--card-border); color: var(--ink);"
+              >
+                <svg class="w-4 h-4 text-red-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                </svg>
+                <span>Alertes biologiques</span>
+                <span class="tabular-nums rounded-full px-2 py-0.5 text-xs font-bold bg-red-600 text-white">${alerts.length}</span>
+              </button>
+
+              ${
+                state.notifOpen
+                  ? `
+                    <div
+                      onclick="event.stopPropagation()"
+                      class="absolute right-0 mt-2 w-96 max-w-[90vw] rounded-2xl border shadow-2xl overflow-hidden z-30"
+                      style="background-color: var(--card-bg); border-color: var(--card-border);"
+                    >
+                      <div class="px-4 py-3 border-b flex items-center justify-between" style="background-color: var(--card-subtle); border-color: var(--card-border);">
+                        <span class="text-xs font-bold">Alertes biologiques actives (${alerts.length})</span>
+                        <button type="button" onclick="toggleNotifs(event)" class="text-xs underline cursor-pointer" style="color: var(--ink-muted);">Fermer</button>
+                      </div>
+                      <div class="max-h-80 overflow-y-auto divide-y" style="border-color: var(--card-border);">
+                        ${alerts.map(({ service, patient }) => `
+                          <button
+                            type="button"
+                            onclick="selectPatient('${service.id}', '${patient.id}', 'labs')"
+                            class="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-[#F3ECE0]"
+                          >
+                            <div class="min-w-0">
+                              <div class="text-xs font-semibold truncate">${escapeHtml(patient.name)}</div>
+                              <div class="text-xs truncate" style="color: var(--ink-muted);">${escapeHtml(service.name)} · ${escapeHtml(patient.bed)}</div>
+                            </div>
+                            <span class="text-xs font-bold tabular-nums shrink-0 ${patient.status === 'critique' ? 'text-red-600' : 'text-amber-700'}">
+                              ${escapeHtml(patient.alert)}
+                            </span>
+                          </button>
+                        `).join('')}
+                      </div>
+                    </div>
+                  `
+                  : ''
+              }
+            </div>
+          </div>
+        </header>
+      `;
+    }
+
+    // ---- 3. WhatsApp Sync (Étape 2) ----
+
+    function buildFakeQrSvg() {
+      const cells = [];
+      for (let r = 0; r < 21; r++) {
+        for (let c = 0; c < 21; c++) {
+          const inTL = r < 7 && c < 7;
+          const inTR = r < 7 && c >= 14;
+          const inBL = r >= 14 && c < 7;
+          let dark = false;
+          if (inTL || inTR || inBL) {
+            const lr = r >= 14 ? r - 14 : r;
+            const lc = c >= 14 ? c - 14 : c;
+            dark = lr === 0 || lr === 6 || lc === 0 || lc === 6 || (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4);
+          } else {
+            dark = ((r * 7 + c * 11 + r * c) % 3) === 0;
+          }
+          if (dark) cells.push(`<rect x="${c * 8}" y="${r * 8}" width="8" height="8" fill="#1C1A17"/>`);
+        }
+      }
+      return `<svg viewBox="0 0 168 168" class="w-44 h-44 mx-auto bg-white p-2.5 rounded-xl border" style="border-color: var(--card-border);">${cells.join('')}</svg>`;
+    }
+
+    function simulateQrScan() {
+      state.waStep = 'select_chats';
+      renderAll();
+    }
+
+    function toggleDiscussion(id) {
+      const d = state.discussions.find((x) => x.id === id);
+      if (!d) return;
+      d.checked = !d.checked;
+      renderWorkspace();
+    }
+
+    function confirmSelectedDiscussions() {
+      const chosen = state.discussions.filter((d) => d.checked);
+      if (chosen.length === 0) {
+        alert('Sélectionnez au moins une discussion ou un groupe fournisseur de bilans.');
+        return;
+      }
+      state.waStep = 'ready';
+      showToast(`Surveillance activée sur ${chosen.length} discussion(s) WhatsApp.`);
+    }
+
+    function disconnectWhatsApp() {
+      state.waStep = 'qr';
+      showToast('Session WhatsApp déconnectée.');
+    }
+
+    function getActiveQueueItem() {
+      return state.queue.find((q) => q.id === state.selectedQueueId) || state.queue[0] || null;
+    }
+
+    function selectQueueItem(id) {
+      state.selectedQueueId = id;
+      state.showRawText = false;
+      renderWorkspace();
+    }
+
+    function setMatchPatient(queueId, patientId) {
+      const item = state.queue.find((q) => q.id === queueId);
+      if (!item) return;
+      if (patientId === '__new__') {
+        item.createNewMode = true;
+        item.matchedPatientId = '';
+      } else {
+        item.createNewMode = false;
+        item.matchedPatientId = patientId;
+        const found = allPatientsFlat().find((x) => x.patient.id === patientId);
+        if (found) item.matchedServiceId = found.service.id;
+      }
+      renderWorkspace();
+    }
+
+    function updateNewPatientField(queueId, field, value) {
+      const item = state.queue.find((q) => q.id === queueId);
+      if (!item) return;
+      item[field] = value;
+      if (field === 'newServiceId') {
+        const srv = SERVICES.find((s) => s.id === value);
+        if (srv && srv.rooms.length > 0) item.newBed = srv.rooms[0];
+        renderWorkspace();
+      }
+    }
+
+    function updateQueueValue(queueId, idx, val) {
+      const item = state.queue.find((q) => q.id === queueId);
+      if (!item || !item.values[idx]) return;
+      item.values[idx].value = val;
+    }
+
+    function validateQueueItem(queueId) {
+      const item = state.queue.find((q) => q.id === queueId);
+      if (!item) return;
+
+      let targetPatient = null;
+      let targetService = null;
+      const valuesObj = {};
+      item.values.forEach((v) => {
+        const num = Number(String(v.value).replace(',', '.'));
+        if (!Number.isNaN(num)) valuesObj[v.code] = num;
+      });
+
+      if (item.createNewMode) {
+        if (!item.newLastName.trim() || !item.newFirstName.trim()) {
+          alert('Veuillez renseigner le nom et le prénom du nouveau malade.');
+          return;
+        }
+        const srv = SERVICES.find((s) => s.id === item.newServiceId);
+        if (!srv) return;
+        const newId = 'new-' + Date.now();
+        targetPatient = {
+          id: newId,
+          bed: item.newBed,
+          name: `${item.newLastName.trim().toUpperCase()} ${item.newFirstName.trim()}`,
+          age: Number(item.newAge) || 45,
+          sex: item.newSex,
+          stayDay: 'J1',
+          status: item.values.some((v) => v.flag.startsWith('critical')) ? 'critique' : 'vigilance',
+          dx: item.newDx || 'Admission via bilan WhatsApp',
+          alert: item.values.find((v) => v.flag.startsWith('critical')) ? `${item.values.find((v) => v.flag.startsWith('critical')).name} ${item.values.find((v) => v.flag.startsWith('critical')).value}` : null,
+          time: 'À l’instant',
+          updateNote: `Dossier créé et bilan ${item.fileType} validé depuis WhatsApp.`,
+          labs: [{ id: 'lab-' + Date.now(), label: item.sampledLabel, source: 'WhatsApp', values: valuesObj }],
+          clinicalUpdates: [{ id: 'cu-' + Date.now(), time: 'Aujourd’hui · À l’instant', author: 'Dr MOUDENE Anas', note: `Admission ${srv.name} · ${item.newBed}.`, attachments: [] }],
+          imaging: []
+        };
+        srv.patients.unshift(targetPatient);
+        targetService = srv;
+        state.expandedServices.add(srv.id);
+      } else {
+        const found = allPatientsFlat().find((x) => x.patient.id === item.matchedPatientId);
+        if (!found) {
+          alert('Sélectionnez un malade existant ou créez un nouveau malade.');
+          return;
+        }
+        targetPatient = found.patient;
+        targetService = found.service;
+        targetPatient.labs.push({ id: 'lab-' + Date.now(), label: item.sampledLabel, source: 'WhatsApp', values: valuesObj });
+        targetPatient.time = 'À l’instant';
+        targetPatient.updateNote = `Nouveau bilan ${item.fileType} validé depuis WhatsApp.`;
+      }
+
+      state.queue = state.queue.filter((q) => q.id !== queueId);
+      state.selectedQueueId = state.queue[0]?.id || null;
+      showToast(
+        `Bilan enregistré dans le dossier de ${targetPatient.name}.`,
+        `<button type="button" onclick="selectPatient('${targetService.id}', '${targetPatient.id}', 'labs')" class="ml-2 underline font-bold cursor-pointer">Ouvrir sa fiche →</button>`
+      );
+    }
+
+    function rejectQueueItem(queueId) {
+      state.queue = state.queue.filter((q) => q.id !== queueId);
+      state.selectedQueueId = state.queue[0]?.id || null;
+      showToast('Message retiré de la file.');
+    }
+
+    function simulateIncomingWhatsApp() {
+      const n = state.queue.length + 1;
+      const newItem = {
+        id: 'wa-sim-' + Date.now(),
+        fileType: 'PDF',
+        filename: `Bilan_Moreau_Controle_${n}.pdf`,
+        sender: 'Labo Central (+212 6 00 •• •• 88)',
+        caption: 'Contrôle iono + NFS Box 1 USI',
+        receivedAt: 'À l’instant',
+        sampledLabel: '17/12 16h40',
+        detectedName: 'MOREAU Claire',
+        matchedServiceId: 'usi',
+        matchedPatientId: 'usi1',
+        createNewMode: false,
+        newLastName: 'MOREAU',
+        newFirstName: 'Claire',
+        newSex: 'F',
+        newAge: '71',
+        newServiceId: 'usi',
+        newBed: 'Box 1',
+        newDx: '',
+        rawExcerpt: 'LABORATOIRE CENTRAL\nPatient : Mme MOREAU Claire (USI Box 1)\nHb : 11,2 g/dL · K+ : 4,2 mmol/L · CRP : 24 mg/L',
+        values: [
+          { code: 'hb', name: 'Hémoglobine', value: '11.2', unit: 'g/dL', flag: 'low', converted: false },
+          { code: 'k', name: 'Kaliémie (K+)', value: '4.2', unit: 'mmol/L', flag: 'normal', converted: false },
+          { code: 'crp', name: 'CRP', value: '24', unit: 'mg/L', flag: 'high', converted: false }
+        ]
+      };
+      state.queue.unshift(newItem);
+      state.selectedQueueId = newItem.id;
+      showToast(`Nouveau bilan reçu de WhatsApp (${newItem.filename}).`);
+    }
+
+    function renderWhatsAppView() {
+      const stepBar = `
+        <div class="rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs" style="background-color: var(--card-bg); border-color: var(--card-border);">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="rounded-full px-2.5 py-1 font-semibold" style="background-color: ${state.waStep === 'qr' ? 'var(--accent)' : 'var(--card-subtle)'}; color: ${state.waStep === 'qr' ? '#FBF8F2' : 'var(--ink)'};">
+              1. Connexion WhatsApp (QR)
+            </span>
+            <span style="color: var(--ink-muted);">→</span>
+            <span class="rounded-full px-2.5 py-1 font-semibold" style="background-color: ${state.waStep === 'select_chats' ? 'var(--accent)' : 'var(--card-subtle)'}; color: ${state.waStep === 'select_chats' ? '#FBF8F2' : 'var(--ink)'};">
+              2. Choix des discussions
+            </span>
+            <span style="color: var(--ink-muted);">→</span>
+            <span class="rounded-full px-2.5 py-1 font-semibold" style="background-color: ${state.waStep === 'ready' ? 'var(--accent)' : 'var(--card-subtle)'}; color: ${state.waStep === 'ready' ? '#FBF8F2' : 'var(--ink)'};">
+              3. File à valider (${state.queue.length})
+            </span>
+          </div>
+          <button type="button" onclick="goHome()" class="font-semibold underline cursor-pointer" style="color: var(--ink-muted);">
+            ← Retour au Journal clinique
+          </button>
+        </div>
+      `;
+
+      if (state.waStep === 'qr') {
+        return `
+          <div data-zone="Synchronisation WhatsApp" class="space-y-4">
+            ${stepBar}
+            <div data-zone="WhatsApp — QR Code" class="rounded-2xl border p-6 md:p-8 max-w-xl mx-auto text-center space-y-5" style="background-color: var(--card-bg); border-color: var(--card-border);">
+              <div class="space-y-1.5">
+                <h2 class="text-lg font-bold">Connecter votre WhatsApp personnel</h2>
+                <p class="text-xs" style="color: var(--ink-muted);">
+                  Ouvrez WhatsApp sur votre téléphone → <strong>Appareils connectés</strong> → <strong>Connecter un appareil</strong> puis scannez ce QR code.
+                </p>
+              </div>
+              ${buildFakeQrSvg()}
+              <button type="button" onclick="simulateQrScan()" class="rounded-xl px-5 py-2.5 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FBF8F2;">
+                Simuler le scan du QR code →
+              </button>
+              <p class="text-[11px]" style="color: var(--ink-muted);">
+                Connexion locale directe en lecture seule · Aucun message n’est envoyé depuis VENUS.
+              </p>
+            </div>
+          </div>
+        `;
+      }
+
+      if (state.waStep === 'select_chats') {
+        const selectedCount = state.discussions.filter((d) => d.checked).length;
+        return `
+          <div data-zone="Synchronisation WhatsApp" class="space-y-4">
+            ${stepBar}
+            <div data-zone="WhatsApp — Choix des discussions" class="rounded-2xl border p-6 space-y-5" style="background-color: var(--card-bg); border-color: var(--card-border);">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <span class="inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold bg-emerald-600/15 text-emerald-900 mb-2">
+                    WhatsApp connecté (Dr Anas)
+                  </span>
+                  <h2 class="text-lg font-bold">Choisir les discussions fournisseurs de bilans</h2>
+                  <p class="text-xs mt-1" style="color: var(--ink-muted);">
+                    Cochez uniquement les discussions et groupes autorisés à transmettre des bilans vers VENUS.
+                  </p>
+                </div>
+                <button type="button" onclick="disconnectWhatsApp()" class="rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer" style="background-color: var(--canvas-bg); border-color: var(--card-border); color: var(--ink-muted);">
+                  Déconnecter
+                </button>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                ${state.discussions.map((d) => `
+                  <label class="rounded-xl border p-3.5 flex items-start gap-3 cursor-pointer transition-colors" style="background-color: ${d.checked ? 'var(--card-subtle)' : 'var(--canvas-bg)'}; border-color: ${d.checked ? 'var(--accent)' : 'var(--card-border)'};">
+                    <input type="checkbox" ${d.checked ? 'checked' : ''} onchange="toggleDiscussion('${d.id}')" class="mt-0.5 rounded accent-[#3C5C37] cursor-pointer" />
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="font-bold text-xs truncate">${escapeHtml(d.name)}</span>
+                        <span class="rounded px-2 py-0.5 text-[11px] font-semibold" style="background-color: var(--card-bg); color: var(--ink-muted);">${escapeHtml(d.type.split('·')[0])}</span>
+                      </div>
+                      <div class="text-[11px] mt-0.5 truncate" style="color: var(--ink-muted);">${escapeHtml(d.subtitle)}</div>
+                    </div>
+                  </label>
+                `).join('')}
+              </div>
+
+              <div class="pt-3 border-t flex items-center justify-end" style="border-color: var(--card-border);">
+                <button type="button" onclick="confirmSelectedDiscussions()" class="rounded-xl px-5 py-2.5 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FBF8F2;">
+                  Activer la surveillance (${selectedCount} sélectionnée${selectedCount > 1 ? 's' : ''}) →
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      const item = getActiveQueueItem();
+      const patientsFlat = allPatientsFlat();
+      const activeNames = state.discussions.filter((d) => d.checked).map((d) => d.name);
+
+      const topControls = `
+        ${stepBar}
+        <div class="rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs" style="background-color: var(--card-bg); border-color: var(--card-border);">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="rounded-full px-2.5 py-1 font-semibold bg-emerald-600/15 text-emerald-900">
+              ${activeNames.length} discussion(s) surveillée(s)
+            </span>
+            <button type="button" onclick="state.waStep='select_chats'; renderWorkspace();" class="rounded-xl border px-3 py-1.5 font-semibold cursor-pointer" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+              Changer les discussions
+            </button>
+            <button type="button" onclick="disconnectWhatsApp()" class="rounded-xl border px-3 py-1.5 font-medium cursor-pointer" style="background-color: var(--canvas-bg); border-color: var(--card-border); color: var(--ink-muted);">
+              Déconnecter
+            </button>
+          </div>
+          <button type="button" onclick="simulateIncomingWhatsApp()" class="rounded-xl border px-3 py-1.5 font-semibold cursor-pointer" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+            + Simuler réception d’un bilan
+          </button>
+        </div>
+      `;
+
+      if (state.queue.length === 0 || !item) {
+        return `
+          <div data-zone="Synchronisation WhatsApp" class="space-y-4">
+            ${topControls}
+            <div class="rounded-2xl border border-dashed p-10 text-center space-y-3" style="background-color: var(--card-bg); border-color: var(--card-border);">
+              <div class="text-base font-bold">Tous les bilans WhatsApp ont été traités</div>
+              <p class="text-xs" style="color: var(--ink-muted);">Les prochains PDF et photos reçus apparaîtront automatiquement ici.</p>
+              <button type="button" onclick="simulateIncomingWhatsApp()" class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FBF8F2;">
+                + Simuler un nouvel envoi WhatsApp
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      const matchedSrv = SERVICES.find((s) => s.id === item.matchedServiceId);
+      const matchedPat = matchedSrv ? matchedSrv.patients.find((p) => p.id === item.matchedPatientId) : null;
+      const newSrvObj = SERVICES.find((s) => s.id === item.newServiceId) || SERVICES[0];
+
+      return `
+        <div data-zone="Synchronisation WhatsApp" class="space-y-4">
+          ${topControls}
+          <div data-zone="WhatsApp — File à valider" class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div class="lg:col-span-4 space-y-2.5">
+              <div class="text-xs font-bold uppercase tracking-wider px-1" style="color: var(--ink-muted);">Messages reçus (${state.queue.length})</div>
+              ${state.queue.map((q) => {
+                const active = q.id === item.id;
+                const rec = Boolean(q.matchedPatientId) && !q.createNewMode;
+                return `
+                  <button
+                    type="button"
+                    onclick="selectQueueItem('${q.id}')"
+                    class="w-full rounded-2xl border p-3.5 text-left cursor-pointer transition-all space-y-2"
+                    style="background-color: var(--card-bg); border-color: ${active ? 'var(--accent)' : 'var(--card-border)'}; box-shadow: ${active ? '0 0 0 1px var(--accent)' : 'none'};"
+                  >
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="rounded-md px-2 py-0.5 text-xs font-bold" style="background-color: var(--card-subtle);">${q.fileType}</span>
+                      <span class="text-xs tabular-nums" style="color: var(--ink-muted);">${q.receivedAt}</span>
+                    </div>
+                    <div class="font-bold text-xs truncate">${escapeHtml(q.filename)}</div>
+                    <div class="text-xs truncate" style="color: var(--ink-muted);">${escapeHtml(q.sender)}</div>
+                    <div>
+                      ${
+                        rec
+                          ? `<span class="inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold bg-emerald-600/12 text-emerald-800">Malade reconnu · ${escapeHtml(q.detectedName)}</span>`
+                          : `<span class="inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold bg-amber-500/20 text-amber-900">Nouveau malade · ${escapeHtml(q.detectedName)}</span>`
+                      }
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+
+            <div class="lg:col-span-8 rounded-2xl border p-5 space-y-5" style="background-color: var(--card-bg); border-color: var(--card-border);">
+              <div class="rounded-xl border p-4 space-y-3" style="background-color: var(--card-subtle); border-color: var(--card-border);">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="text-xs font-bold uppercase tracking-wider" style="color: var(--ink-muted);">Attribution au dossier malade</div>
+                    <div class="text-xs mt-0.5">Identité détectée : <strong>${escapeHtml(item.detectedName)}</strong> · Prélèvement : <strong>${escapeHtml(item.sampledLabel)}</strong></div>
+                  </div>
+                  ${
+                    matchedPat && !item.createNewMode
+                      ? `<span class="rounded-full px-3 py-1 text-xs font-semibold bg-emerald-600/15 text-emerald-900">Présent dans VENUS (${escapeHtml(matchedSrv.name)} · ${escapeHtml(matchedPat.bed)})</span>`
+                      : `<span class="rounded-full px-3 py-1 text-xs font-semibold bg-amber-500/20 text-amber-900">Absent de la base — Choisir ou créer</span>`
+                  }
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <select onchange="setMatchPatient('${item.id}', this.value)" class="flex-1 min-w-[220px] rounded-xl border px-3 py-2 text-xs font-medium" style="background-color: var(--card-bg); border-color: var(--card-border);">
+                    <option value="">— Associer à un malade existant —</option>
+                    ${patientsFlat.map(({ service, patient }) => `
+                      <option value="${patient.id}" ${!item.createNewMode && item.matchedPatientId === patient.id ? 'selected' : ''}>
+                        ${escapeHtml(service.name)} · ${escapeHtml(patient.bed)} — ${escapeHtml(patient.name)} (${patient.age} ans)
+                      </option>
+                    `).join('')}
+                    <option value="__new__" ${item.createNewMode ? 'selected' : ''}>+ Ajouter comme nouveau malade…</option>
+                  </select>
+                  <button type="button" onclick="setMatchPatient('${item.id}', '__new__')" class="rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer" style="background-color: ${item.createNewMode ? 'var(--accent)' : 'var(--card-bg)'}; border-color: ${item.createNewMode ? 'var(--accent)' : 'var(--card-border)'}; color: ${item.createNewMode ? '#FBF8F2' : 'var(--ink)'};">
+                    + Nouveau malade
+                  </button>
+                </div>
+
+                ${
+                  item.createNewMode
+                    ? `
+                      <div class="rounded-xl border p-3.5 space-y-3 mt-2" style="background-color: var(--card-bg); border-color: var(--card-border);">
+                        <div class="text-xs font-bold">Création rapide du nouveau malade</div>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                          <div><label class="block mb-1" style="color: var(--ink-muted);">Nom *</label><input type="text" value="${escapeHtml(item.newLastName)}" oninput="updateNewPatientField('${item.id}', 'newLastName', this.value)" class="w-full rounded-lg border px-2.5 py-1.5 uppercase" style="border-color: var(--card-border); background-color: var(--canvas-bg);" /></div>
+                          <div><label class="block mb-1" style="color: var(--ink-muted);">Prénom *</label><input type="text" value="${escapeHtml(item.newFirstName)}" oninput="updateNewPatientField('${item.id}', 'newFirstName', this.value)" class="w-full rounded-lg border px-2.5 py-1.5" style="border-color: var(--card-border); background-color: var(--canvas-bg);" /></div>
+                          <div><label class="block mb-1" style="color: var(--ink-muted);">Sexe</label><select onchange="updateNewPatientField('${item.id}', 'newSex', this.value)" class="w-full rounded-lg border px-2.5 py-1.5" style="border-color: var(--card-border); background-color: var(--canvas-bg);"><option value="H" ${item.newSex === 'H' ? 'selected' : ''}>Homme</option><option value="F" ${item.newSex === 'F' ? 'selected' : ''}>Femme</option></select></div>
+                          <div><label class="block mb-1" style="color: var(--ink-muted);">Âge</label><input type="number" value="${escapeHtml(item.newAge)}" oninput="updateNewPatientField('${item.id}', 'newAge', this.value)" class="w-full rounded-lg border px-2.5 py-1.5 tabular-nums" style="border-color: var(--card-border); background-color: var(--canvas-bg);" /></div>
+                          <div class="sm:col-span-2"><label class="block mb-1" style="color: var(--ink-muted);">Service *</label><select onchange="updateNewPatientField('${item.id}', 'newServiceId', this.value)" class="w-full rounded-lg border px-2.5 py-1.5" style="border-color: var(--card-border); background-color: var(--canvas-bg);">${SERVICES.map((s) => `<option value="${s.id}" ${item.newServiceId === s.id ? 'selected' : ''}>${escapeHtml(s.name)} (${escapeHtml(s.subtitle)})</option>`).join('')}</select></div>
+                          <div class="sm:col-span-2"><label class="block mb-1" style="color: var(--ink-muted);">Salle / Box / Chambre *</label><select onchange="updateNewPatientField('${item.id}', 'newBed', this.value)" class="w-full rounded-lg border px-2.5 py-1.5" style="border-color: var(--card-border); background-color: var(--canvas-bg);">${newSrvObj.rooms.map((rm) => `<option value="${escapeHtml(rm)}" ${item.newBed === rm ? 'selected' : ''}>${escapeHtml(rm)}</option>`).join('')}</select></div>
+                          <div class="col-span-2 sm:col-span-4"><label class="block mb-1" style="color: var(--ink-muted);">Diagnostic</label><input type="text" value="${escapeHtml(item.newDx)}" oninput="updateNewPatientField('${item.id}', 'newDx', this.value)" class="w-full rounded-lg border px-2.5 py-1.5" style="border-color: var(--card-border); background-color: var(--canvas-bg);" /></div>
+                        </div>
+                      </div>
+                    `
+                    : ''
+                }
+              </div>
+
+              <div class="space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="text-xs font-bold">Paramètres extraits automatiquement (${item.values.length})</div>
+                  <button type="button" onclick="state.showRawText = !state.showRawText; renderWorkspace();" class="text-xs font-semibold underline cursor-pointer" style="color: var(--ink-muted);">${state.showRawText ? 'Masquer texte source' : `Voir texte extrait (${item.fileType})`}</button>
+                </div>
+                ${state.showRawText ? `<pre class="rounded-xl border p-3 text-xs font-mono whitespace-pre-wrap" style="background-color: var(--canvas-bg); border-color: var(--card-border); color: var(--ink-muted);">${escapeHtml(item.rawExcerpt)}</pre>` : ''}
+                <div class="rounded-xl border overflow-hidden" style="border-color: var(--card-border);">
+                  <table class="w-full text-xs border-collapse">
+                    <thead>
+                      <tr class="text-left border-b" style="background-color: var(--card-subtle); border-color: var(--card-border); color: var(--ink-muted);">
+                        <th class="p-2.5">Paramètre</th>
+                        <th class="p-2.5 w-28">Valeur</th>
+                        <th class="p-2.5">Unité</th>
+                        <th class="p-2.5">Statut</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y" style="border-color: var(--card-border);">
+                      ${item.values.map((v, idx) => `
+                        <tr>
+                          <td class="p-2.5 font-semibold">${escapeHtml(v.name)}</td>
+                          <td class="p-2.5"><input type="text" value="${escapeHtml(v.value)}" oninput="updateQueueValue('${item.id}', ${idx}, this.value)" class="w-20 rounded-md border px-2 py-1 text-xs font-bold tabular-nums" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></td>
+                          <td class="p-2.5">${escapeHtml(v.unit || '—')}${v.converted ? '<span class="ml-1 rounded px-1.5 py-0.5 text-[10px] bg-sky-500/15 text-sky-900">converti</span>' : ''}</td>
+                          <td class="p-2.5">${flagBadgeHtml(v.flag)}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="pt-3 border-t flex flex-wrap items-center justify-between gap-3" style="border-color: var(--card-border);">
+                <button type="button" onclick="rejectQueueItem('${item.id}')" class="rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer text-red-700 hover:bg-red-50" style="border-color: var(--card-border);">Ignorer / Supprimer ce message</button>
+                <button type="button" onclick="validateQueueItem('${item.id}')" class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FBF8F2;">${item.createNewMode ? 'Créer le malade et enregistrer le bilan' : 'Valider et enregistrer dans le dossier'}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ---- 4. Fiche Malade (Étape 3 + d5f77db) ----
+
+    function changePatientStatus(newStatus) {
+      const ctx = getCurrentPatientContext();
+      if (!ctx) return;
+      ctx.patient.status = newStatus;
+      renderSidebar();
+      renderWorkspace();
+      showToast(`Statut clinique mis à jour : ${statusLabel(newStatus)}`);
+    }
+
+    function setTab(tab) {
+      state.activeTab = tab;
+      renderWorkspace();
+      if (tab === 'updates') {
+        setTimeout(() => {
+          const el = document.getElementById('new-update-editor');
+          if (el) el.focus();
+        }, 50);
+      }
+    }
+
+    function selectImaging(imgId) {
+      state.selectedImagingId = imgId;
+      renderWorkspace();
+    }
+
+    function saveEditorSelection() {
+      const ed = document.getElementById('new-update-editor');
+      const sel = window.getSelection();
+      if (!ed || !sel || sel.rangeCount === 0) return;
+      const range = sel.getRangeAt(0);
+      if (ed.contains(range.commonAncestorContainer)) savedEditorRange = range.cloneRange();
+    }
+
+    function restoreEditorSelection() {
+      const ed = document.getElementById('new-update-editor');
+      if (!ed) return;
+      ed.focus();
+      if (savedEditorRange) {
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(savedEditorRange);
+      }
+    }
+
+    function execRichCmd(cmd, value = null) {
+      restoreEditorSelection();
+      try { document.execCommand('styleWithCSS', false, true); } catch {}
+      document.execCommand(cmd, false, value);
+      const ed = document.getElementById('new-update-editor');
+      if (ed) state.draftNoteHtml = ed.innerHTML;
+      saveEditorSelection();
+    }
+
+    function sanitizeRichHtml(rawHtml) {
+      const tpl = document.createElement('template');
+      tpl.innerHTML = rawHtml || '';
+      tpl.content.querySelectorAll('script, style, iframe, object, embed').forEach((el) => el.remove());
+      tpl.content.querySelectorAll('*').forEach((el) => {
+        Array.from(el.attributes).forEach((attr) => {
+          if (attr.name.toLowerCase().startsWith('on')) el.removeAttribute(attr.name);
+        });
+      });
+      return tpl.innerHTML;
+    }
+
+    function handleDraftFiles(fileList) {
+      if (!fileList || fileList.length === 0) return;
+      const ed = document.getElementById('new-update-editor');
+      if (ed) state.draftNoteHtml = ed.innerHTML;
+      Array.from(fileList).forEach((file) => {
+        const lower = file.name.toLowerCase();
+        const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
+        const kind = lower.includes('ecg') ? 'ECG' : isPdf ? 'Document PDF' : 'Image clinique';
+        const reader = new FileReader();
+        reader.onload = () => {
+          state.draftAttachments.push({
+            id: 'att-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+            name: file.name,
+            kind,
+            mime: file.type || (isPdf ? 'application/pdf' : 'image/*'),
+            dataUrl: typeof reader.result === 'string' ? reader.result : ''
+          });
+          renderWorkspace();
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function removeDraftAttachment(attId) {
+      const ed = document.getElementById('new-update-editor');
+      if (ed) state.draftNoteHtml = ed.innerHTML;
+      state.draftAttachments = state.draftAttachments.filter((a) => a.id !== attId);
+      renderWorkspace();
+    }
+
+    function openAttachmentPreview(updateId, attId) {
+      const ctx = getCurrentPatientContext();
+      if (!ctx) return;
+      const upd = ctx.patient.clinicalUpdates.find((u) => u.id === updateId);
+      const att = upd && upd.attachments ? upd.attachments.find((a) => a.id === attId) : null;
+      if (!att) return;
+      state.previewAttachment = att;
+      state.modal = 'preview_attachment';
+      renderModal();
+    }
+
+    function submitClinicalUpdate(e) {
+      e.preventDefault();
+      const ctx = getCurrentPatientContext();
+      if (!ctx) return;
+      const { patient } = ctx;
+
+      const editor = document.getElementById('new-update-editor');
+      const note = editor ? editor.innerText.trim() : '';
+      const rawHtml = editor ? editor.innerHTML : '';
+      const cleanHtml = note ? sanitizeRichHtml(rawHtml) : '';
+
+      if (!note && state.draftAttachments.length === 0) {
+        alert('Veuillez saisir une note clinique ou joindre un document avant d’enregistrer.');
+        return;
+      }
+
+      patient.time = 'À l’instant';
+      patient.updateNote = note || `${state.draftAttachments.length} document(s) joint(s)`;
+      patient.clinicalUpdates.unshift({
+        id: 'cu-' + Date.now(),
+        time: 'Aujourd’hui · À l’instant',
+        author: 'Dr MOUDENE Anas',
+        note: note || 'Document(s) clinique(s) joint(s).',
+        noteHtml: cleanHtml || '',
+        attachments: [...state.draftAttachments]
+      });
+
+      state.draftNoteHtml = '';
+      state.draftAttachments = [];
+      renderSidebar();
+      showToast('Note enregistrée dans le journal clinique.');
+    }
+
+    function renderUpdatesTab(patient) {
+      const entries = patient.clinicalUpdates || [];
+      return `
+        <div data-zone="Journal clinique — Entrées" class="space-y-4">
+          <form
+            data-zone="Saisie nouvelle mise à jour"
+            onsubmit="submitClinicalUpdate(event)"
+            class="rounded-2xl border p-4 space-y-2.5"
+            style="background-color: var(--card-bg); border-color: var(--card-border);"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-bold">Nouvelle note — Journal clinique</h3>
+              <span class="text-xs" style="color: var(--ink-muted);">Signée Dr MOUDENE Anas</span>
+            </div>
+
+            <div class="rounded-xl border overflow-hidden" style="border-color: var(--card-border); background-color: var(--canvas-bg);">
+              <div class="px-2 py-1 border-b flex items-center gap-1 text-[11px] overflow-x-auto whitespace-nowrap" style="background-color: var(--card-subtle); border-color: var(--card-border);">
+                <select title="Police" onfocus="saveEditorSelection()" onchange="if(this.value){execRichCmd('fontName', this.value);}" class="h-6 rounded border px-1.5 text-[11px] outline-none cursor-pointer max-w-[132px] shrink-0" style="background-color: var(--card-bg); border-color: var(--card-border); color: var(--ink);">
+                  <optgroup label="Sans-serif">
+                    <option value="Segoe UI" style="font-family: 'Segoe UI', sans-serif;" selected>Segoe UI</option>
+                    <option value="Calibri" style="font-family: Calibri, sans-serif;">Calibri</option>
+                    <option value="Arial" style="font-family: Arial, sans-serif;">Arial</option>
+                    <option value="Verdana" style="font-family: Verdana, sans-serif;">Verdana</option>
+                    <option value="Tahoma" style="font-family: Tahoma, sans-serif;">Tahoma</option>
+                    <option value="Trebuchet MS" style="font-family: 'Trebuchet MS', sans-serif;">Trebuchet MS</option>
+                    <option value="Century Gothic" style="font-family: 'Century Gothic', sans-serif;">Century Gothic</option>
+                    <option value="Candara" style="font-family: Candara, sans-serif;">Candara</option>
+                  </optgroup>
+                  <optgroup label="Serif">
+                    <option value="Georgia" style="font-family: Georgia, serif;">Georgia</option>
+                    <option value="Times New Roman" style="font-family: 'Times New Roman', serif;">Times New Roman</option>
+                    <option value="Cambria" style="font-family: Cambria, serif;">Cambria</option>
+                    <option value="Garamond" style="font-family: Garamond, serif;">Garamond</option>
+                    <option value="Palatino Linotype" style="font-family: 'Palatino Linotype', serif;">Palatino Linotype</option>
+                  </optgroup>
+                  <optgroup label="Monospace">
+                    <option value="Consolas" style="font-family: Consolas, monospace;">Consolas</option>
+                    <option value="Courier New" style="font-family: 'Courier New', monospace;">Courier New</option>
+                    <option value="Lucida Console" style="font-family: 'Lucida Console', monospace;">Lucida Console</option>
+                  </optgroup>
+                </select>
+
+                <select title="Taille de police" onfocus="saveEditorSelection()" onchange="execRichCmd('fontSize', this.value)" class="h-6 rounded border px-1 text-[11px] outline-none cursor-pointer shrink-0" style="background-color: var(--card-bg); border-color: var(--card-border); color: var(--ink);">
+                  <option value="2">Petite</option>
+                  <option value="3" selected>Normale</option>
+                  <option value="4">Grande</option>
+                  <option value="5">Très grande</option>
+                </select>
+
+                <span class="h-3.5 w-px mx-0.5 shrink-0" style="background-color: var(--card-border);"></span>
+                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('bold')" title="Gras" class="w-6 h-6 rounded border inline-flex items-center justify-center font-bold cursor-pointer hover:opacity-80 shrink-0" style="background-color: var(--card-bg); border-color: var(--card-border);">G</button>
+                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('italic')" title="Italique" class="w-6 h-6 rounded border inline-flex items-center justify-center italic cursor-pointer hover:opacity-80 shrink-0" style="background-color: var(--card-bg); border-color: var(--card-border);">I</button>
+                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('underline')" title="Souligné" class="w-6 h-6 rounded border inline-flex items-center justify-center underline cursor-pointer hover:opacity-80 shrink-0" style="background-color: var(--card-bg); border-color: var(--card-border);">S</button>
+                <span class="h-3.5 w-px mx-0.5 shrink-0" style="background-color: var(--card-border);"></span>
+
+                <div class="flex items-center gap-1 shrink-0" title="Couleur du texte">
+                  ${[
+                    { color: '#1C1A17', label: 'Noir' },
+                    { color: '#3C5C37', label: 'Vert' },
+                    { color: '#B91C1C', label: 'Rouge' },
+                    { color: '#1D4ED8', label: 'Bleu' },
+                    { color: '#B45309', label: 'Ambre' }
+                  ].map((c) => `
+                    <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('foreColor', '${c.color}')" title="${c.label}" class="w-3.5 h-3.5 rounded-full border cursor-pointer hover:scale-110 transition-transform shrink-0" style="background-color: ${c.color}; border-color: rgba(0,0,0,0.22);"></button>
+                  `).join('')}
+                  <label title="Autre couleur" onmousedown="saveEditorSelection()" class="inline-flex items-center cursor-pointer ml-0.5 shrink-0">
+                    <input type="color" value="#1C1A17" onchange="execRichCmd('foreColor', this.value)" class="w-4 h-4 p-0 border rounded cursor-pointer bg-transparent" style="border-color: var(--card-border);" />
+                  </label>
+                </div>
+
+                <span class="h-3.5 w-px mx-0.5 shrink-0" style="background-color: var(--card-border);"></span>
+                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('insertUnorderedList')" title="Liste à puces" class="w-6 h-6 rounded border inline-flex items-center justify-center cursor-pointer hover:opacity-80 shrink-0" style="background-color: var(--card-bg); border-color: var(--card-border);">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg>
+                </button>
+                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('insertOrderedList')" title="Liste numérotée" class="w-6 h-6 rounded border inline-flex items-center justify-center cursor-pointer hover:opacity-80 shrink-0" style="background-color: var(--card-bg); border-color: var(--card-border);">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="10" y1="6" x2="20" y2="6"/><line x1="10" y1="12" x2="20" y2="12"/><line x1="10" y1="18" x2="20" y2="18"/><path d="M4 6h1v4M4 10h2M4 15h2l-2 3h2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <button type="button" onmousedown="event.preventDefault()" onclick="execRichCmd('removeFormat')" title="Effacer le style" class="w-6 h-6 rounded border inline-flex items-center justify-center text-[11px] cursor-pointer hover:opacity-80 shrink-0" style="background-color: var(--card-bg); border-color: var(--card-border); color: var(--ink-muted);">Tx</button>
+              </div>
+
+              <div
+                id="new-update-editor"
+                contenteditable="true"
+                data-placeholder="Évolution clinique, constantes saisies manuellement, conduite à tenir…"
+                oninput="state.draftNoteHtml = this.innerHTML; saveEditorSelection();"
+                onkeyup="saveEditorSelection()"
+                onmouseup="saveEditorSelection()"
+                class="rich-note w-full min-h-[84px] p-2.5 text-xs leading-relaxed outline-none"
+              >${state.draftNoteHtml || ''}</div>
+            </div>
+
+            ${
+              state.draftAttachments.length > 0
+                ? `<div class="flex flex-wrap items-center gap-2">${state.draftAttachments.map((att) => `
+                    <div class="inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs" style="background-color: var(--card-subtle); border-color: var(--card-border);">
+                      ${att.mime.startsWith('image/') && att.dataUrl ? `<img src="${att.dataUrl}" alt="${escapeHtml(att.name)}" class="w-7 h-7 rounded object-cover border" style="border-color: var(--card-border);" />` : '<span class="rounded px-1.5 py-0.5 text-[10px] font-bold bg-stone-300/70">PDF</span>'}
+                      <div class="min-w-0">
+                        <div class="font-semibold truncate max-w-[170px]">${escapeHtml(att.name)}</div>
+                        <div class="text-[10px]" style="color: var(--ink-muted);">${att.kind}</div>
+                      </div>
+                      <button type="button" onclick="removeDraftAttachment('${att.id}')" class="text-red-700 font-bold px-1 cursor-pointer" title="Retirer">×</button>
+                    </div>`).join('')}</div>`
+                : ''
+            }
+
+            <input id="upd-file-input" type="file" multiple accept="image/*,.pdf" class="hidden" onchange="handleDraftFiles(this.files)" />
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <button type="button" onclick="document.getElementById('upd-file-input').click()" class="rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 hover:opacity-85" style="background-color: var(--canvas-bg); border-color: var(--card-border); color: var(--ink);">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                Joindre document
+              </button>
+              <button type="submit" class="rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FCF9F3;">
+                Enregistrer dans le journal
+              </button>
+            </div>
+          </form>
+
+          <div class="rounded-2xl border overflow-hidden" style="background-color: var(--card-bg); border-color: var(--card-border);">
+            <div class="divide-y" style="border-color: var(--card-border);">
+              ${entries.map((u) => `
+                <div class="p-5 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span class="font-bold tabular-nums">${escapeHtml(u.time)}</span>
+                    <span style="color: var(--ink-muted);">${escapeHtml(u.author)}</span>
+                  </div>
+                  ${u.noteHtml ? `<div class="rich-note text-xs leading-relaxed">${u.noteHtml}</div>` : `<p class="text-xs leading-relaxed whitespace-pre-line">${escapeHtml(u.note)}</p>`}
+                  ${
+                    u.attachments && u.attachments.length > 0
+                      ? `<div class="pt-1 flex flex-wrap gap-2.5">${u.attachments.map((att) => `
+                          <button type="button" onclick="openAttachmentPreview('${u.id}', '${att.id}')" class="rounded-xl border p-2 flex items-center gap-2.5 text-left cursor-pointer hover:opacity-85" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+                            ${att.mime.startsWith('image/') && att.dataUrl ? `<img src="${att.dataUrl}" alt="${escapeHtml(att.name)}" class="w-16 h-10 rounded-lg object-cover border shrink-0" style="border-color: var(--card-border);" />` : '<span class="w-10 h-10 rounded-lg flex items-center justify-center text-[11px] font-bold shrink-0" style="background-color: var(--card-subtle);">PDF</span>'}
+                            <div class="min-w-0 pr-1">
+                              <div class="text-xs font-bold truncate max-w-[200px]">${escapeHtml(att.name)}</div>
+                              <div class="text-[11px]" style="color: #3C5C37;">${att.kind} · Cliquer pour agrandir</div>
+                            </div>
+                          </button>`).join('')}</div>`
+                      : ''
+                  }
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function getPatientParamCodes(patient) {
+      const present = new Set();
+      (patient.labs || []).forEach((l) => {
+        Object.keys(l.values || {}).forEach((k) => {
+          if (l.values[k] !== undefined && l.values[k] !== null && l.values[k] !== '') present.add(k);
+        });
+      });
+      return PARAM_DEFS.filter((d) => present.has(d.code)).map((d) => d.code);
+    }
+
+    function renderLabsTab(patient) {
+      const labs = patient.labs || [];
+      const presentCodes = getPatientParamCodes(patient);
+      const filteredDefs = presentCodes
+        .map((c) => PARAM_MAP[c])
+        .filter((def) => state.labGroupFilter === 'Tous' || def.group === state.labGroupFilter)
+        .filter((def) => {
+          if (!state.onlyAbnormal) return true;
+          return labs.some((l) => l.values[def.code] !== undefined && getValueFlag(def.code, l.values[def.code]) !== 'normal');
+        });
+
+      const grouped = [];
+      const seenGroups = new Set();
+      filteredDefs.forEach((d) => {
+        if (!seenGroups.has(d.group)) {
+          seenGroups.add(d.group);
+          grouped.push({ group: d.group, items: filteredDefs.filter((x) => x.group === d.group) });
+        }
+      });
+
+      return `
+        <div data-zone="Tableau comparatif des bilans biologiques" class="rounded-2xl border overflow-hidden" style="background-color: var(--card-bg); border-color: var(--card-border);">
+          <div class="px-5 py-3.5 border-b flex flex-wrap items-center justify-between gap-3" style="border-color: var(--card-border);">
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${LAB_GROUPS.map((g) => {
+                const active = state.labGroupFilter === g;
+                return `<button type="button" onclick="state.labGroupFilter='${g}'; renderWorkspace();" class="rounded-full px-3 py-1 text-xs font-semibold cursor-pointer transition-colors border" style="background-color: ${active ? 'var(--accent)' : 'var(--canvas-bg)'}; border-color: ${active ? 'var(--accent)' : 'var(--card-border)'}; color: ${active ? '#FCF9F3' : 'var(--ink)'};">${g}</button>`;
+              }).join('')}
+            </div>
+            <label class="flex items-center gap-2 text-xs font-semibold cursor-pointer select-none">
+              <input type="checkbox" ${state.onlyAbnormal ? 'checked' : ''} onchange="state.onlyAbnormal = this.checked; renderWorkspace();" class="rounded accent-[#3C5C37] cursor-pointer" />
+              <span>Anormaux uniquement</span>
+            </label>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs border-collapse">
+              <thead>
+                <tr class="text-left border-b" style="background-color: var(--card-subtle); border-color: var(--card-border); color: var(--ink-muted);">
+                  <th class="py-2.5 px-4"></th>
+                  ${labs.map((l, i) => {
+                    const isLast = i === labs.length - 1;
+                    return `
+                      <th class="py-2.5 px-3 text-right tabular-nums ${isLast ? 'bg-[#E7DFCE]/70 text-[#1C1A17]' : ''}">
+                        <div class="font-bold">${escapeHtml(l.label)}</div>
+                        <div class="mt-0.5 flex items-center justify-end gap-1">
+                          <span class="rounded px-1.5 py-0.5 text-[10px] font-semibold ${l.source === 'WhatsApp' ? 'bg-emerald-600/15 text-emerald-900' : 'bg-stone-300/60 text-stone-700'}">${escapeHtml(l.source)}</span>
+                          ${isLast ? '<span class="text-[10px] font-bold opacity-75">Dernier</span>' : ''}
+                        </div>
+                      </th>
+                    `;
+                  }).join('')}
+                </tr>
+              </thead>
+              <tbody>
+                ${
+                  grouped.length === 0
+                    ? `<tr><td colspan="${labs.length + 1}" class="p-8 text-center" style="color: var(--ink-muted);">Aucun paramètre correspondant aux filtres sélectionnés.</td></tr>`
+                    : grouped.map((grp) => `
+                        <tr class="border-b" style="background-color: rgba(237, 229, 214, 0.45); border-color: var(--card-border);">
+                          <td colspan="${labs.length + 1}" class="py-1.5 px-4 text-[11px] font-bold uppercase tracking-wider" style="color: var(--ink-muted);">${escapeHtml(grp.group)}</td>
+                        </tr>
+                        ${grp.items.map((def) => `
+                          <tr class="border-b transition-colors hover:bg-[#F1EAE0]" style="border-color: var(--card-border);">
+                            <td class="py-2.5 px-4">
+                              <span class="font-bold">${escapeHtml(def.name)}</span>
+                              ${def.unit ? `<span class="ml-1.5 text-[11px]" style="color: var(--ink-muted);">(${escapeHtml(def.unit)})</span>` : ''}
+                            </td>
+                            ${labs.map((l, i) => {
+                              const v = l.values[def.code];
+                              const flag = getValueFlag(def.code, v);
+                              const isLast = i === labs.length - 1;
+                              let cellCls = 'font-medium';
+                              let pillStyle = '';
+                              if (flag === 'critical_high' || flag === 'critical_low') {
+                                cellCls = 'font-bold text-red-700';
+                                pillStyle = 'background-color: rgba(220, 38, 38, 0.12);';
+                              } else if (flag === 'high' || flag === 'low') {
+                                cellCls = 'font-bold text-amber-800';
+                                pillStyle = 'background-color: rgba(245, 158, 11, 0.15);';
+                              }
+                              const arrow = flag === 'critical_high' ? ' ↑↑' : flag === 'critical_low' ? ' ↓↓' : flag === 'high' ? ' ↑' : flag === 'low' ? ' ↓' : '';
+                              return `<td class="py-2.5 px-3 text-right tabular-nums ${isLast ? 'bg-[#E7DFCE]/35' : ''}"><span class="inline-block rounded-md px-2 py-0.5 ${cellCls}" style="${pillStyle}">${formatVal(def.code, v)}${arrow}</span></td>`;
+                            }).join('')}
+                          </tr>
+                        `).join('')}
+                      `).join('')
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="px-5 py-2.5 text-[11px] flex justify-end" style="background-color: var(--card-subtle); color: var(--ink-muted);">
+            <span>Ambre = hors norme · Rouge = seuil critique</span>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderImagingTab(patient) {
+      const allImgs = patient.imaging || [];
+      const list = state.imagingModalityFilter === 'Toutes'
+        ? allImgs
+        : allImgs.filter((im) => im.modality === state.imagingModalityFilter);
+      const selected = list.find((im) => im.id === state.selectedImagingId) || list[0] || null;
+
+      return `
+        <div data-zone="Imagerie médicale" class="space-y-4">
+          <div class="rounded-2xl border px-5 py-3.5 flex flex-wrap items-center justify-between gap-3" style="background-color: var(--card-bg); border-color: var(--card-border);">
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${IMAGING_MODALITIES.map((mod) => {
+                const active = state.imagingModalityFilter === mod;
+                return `<button type="button" onclick="state.imagingModalityFilter='${mod}'; state.selectedImagingId=null; renderWorkspace();" class="rounded-full border px-3 py-1 text-xs font-semibold cursor-pointer transition-colors" style="background-color: ${active ? 'var(--accent)' : 'var(--canvas-bg)'}; border-color: ${active ? 'var(--accent)' : 'var(--card-border)'}; color: ${active ? '#FCF9F3' : 'var(--ink)'};">${mod}</button>`;
+              }).join('')}
+            </div>
+            <button type="button" onclick="openModal('new_imaging')" class="rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer" style="background-color: #3C5C37; color: #F4EFE6;">+ Nouveau compte rendu</button>
+          </div>
+
+          ${
+            list.length === 0 || !selected
+              ? `<div class="rounded-2xl border p-8 text-center space-y-2" style="background-color: var(--card-bg); border-color: var(--card-border); color: var(--ink-muted);"><div class="text-sm font-bold" style="color: var(--ink);">Aucun compte rendu d’imagerie</div><p class="text-xs">Ajoutez un nouveau compte rendu d’imagerie ci-dessus.</p></div>`
+              : `
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                  <div class="lg:col-span-4 space-y-2.5">
+                    ${list.map((im) => {
+                      const active = im.id === selected.id;
+                      return `
+                        <button type="button" onclick="selectImaging('${im.id}')" class="w-full rounded-2xl border p-3.5 text-left cursor-pointer transition-all space-y-1.5" style="background-color: var(--card-bg); border-color: ${active ? 'var(--accent)' : 'var(--card-border)'}; box-shadow: ${active ? '0 0 0 1px var(--accent)' : 'none'};">
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="rounded-md px-2 py-0.5 text-[11px] font-bold" style="background-color: var(--card-subtle);">${escapeHtml(im.modality)}</span>
+                            <span class="text-[11px] tabular-nums" style="color: var(--ink-muted);">${escapeHtml(im.date)}</span>
+                          </div>
+                          <div class="text-xs font-bold">${escapeHtml(im.title)}</div>
+                          <p class="text-[11px] line-clamp-2" style="color: var(--ink-muted);">${escapeHtml(im.conclusion)}</p>
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+
+                  <div class="lg:col-span-8 rounded-2xl border p-5 space-y-4" style="background-color: var(--card-bg); border-color: var(--card-border);">
+                    <div class="flex flex-wrap items-start justify-between gap-2 pb-3 border-b" style="border-color: var(--card-border);">
+                      <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span class="rounded-md px-2.5 py-0.5 text-xs font-bold" style="background-color: #3C5C37; color: #F4EFE6;">${escapeHtml(selected.modality)}</span>
+                          <h3 class="text-base font-bold">${escapeHtml(selected.title)}</h3>
+                        </div>
+                        <div class="text-xs mt-1 tabular-nums" style="color: var(--ink-muted);">Réalisé le <strong>${escapeHtml(selected.date)}</strong> · ${escapeHtml(selected.author)}</div>
+                      </div>
+                      <span class="rounded-full border px-2.5 py-0.5 text-[11px] font-semibold" style="background-color: var(--card-subtle); border-color: var(--card-border);">${escapeHtml(selected.source)}</span>
+                    </div>
+
+                    <div class="rounded-xl border p-4 space-y-1" style="background-color: var(--card-subtle); border-color: var(--card-border);">
+                      <div class="text-[11px] font-bold uppercase tracking-wider" style="color: #3C5C37;">Conclusion</div>
+                      <p class="text-xs md:text-sm font-semibold leading-relaxed">${escapeHtml(selected.conclusion)}</p>
+                    </div>
+
+                    <div class="space-y-1">
+                      <div class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--ink-muted);">Indication</div>
+                      <p class="text-xs leading-relaxed">${escapeHtml(selected.indication || 'Non précisée')}</p>
+                    </div>
+
+                    <div class="space-y-1.5">
+                      <div class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--ink-muted);">Compte rendu détaillé</div>
+                      <div class="rounded-xl border p-4 text-xs leading-relaxed whitespace-pre-line" style="background-color: var(--canvas-bg); border-color: var(--card-border);">${escapeHtml(selected.findings)}</div>
+                    </div>
+                  </div>
+                </div>
+              `
+          }
+        </div>
+      `;
+    }
+
+    // ---- 5. Modals (New Patient, New Lab, New Imaging, Transfer, Discharge/Sortie) ----
+
+    function openModal(type) {
+      state.modal = type;
+      renderModal();
+    }
+
+    function closeModal() {
+      state.modal = null;
+      renderModal();
+    }
+
+    function updateRoomOptions(srvId, targetId) {
+      const srv = SERVICES.find((s) => s.id === srvId);
+      const sel = document.getElementById(targetId);
+      if (!srv || !sel) return;
+      sel.innerHTML = srv.rooms.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('');
+    }
+
+    function submitNewPatientModal(e) {
+      e.preventDefault();
+      const last = document.getElementById('np-last').value.trim().toUpperCase();
+      const first = document.getElementById('np-first').value.trim();
+      const sex = document.getElementById('np-sex').value;
+      const age = Number(document.getElementById('np-age').value) || 50;
+      const status = document.getElementById('np-status').value;
+      const srvId = document.getElementById('np-service').value;
+      const bed = document.getElementById('np-room').value;
+      const dx = document.getElementById('np-dx').value.trim() || 'Admission récente';
+
+      const srv = SERVICES.find((s) => s.id === srvId);
+      if (!srv || !last || !first) return;
+
+      const pat = {
+        id: 'pat-' + Date.now(),
+        bed,
+        name: `${last} ${first}`,
+        age,
+        sex,
+        stayDay: 'J1',
+        status,
+        dx,
+        alert: null,
+        time: 'À l’instant',
+        updateNote: `Admission en ${srv.name} · ${bed}.`,
+        labs: [],
+        clinicalUpdates: [{ id: 'cu-' + Date.now(), time: 'Aujourd’hui · À l’instant', author: 'Dr MOUDENE Anas', note: `Admission en ${srv.name} · ${bed}.`, attachments: [] }],
+        imaging: []
+      };
+      srv.patients.unshift(pat);
+      state.modal = null;
+      renderModal();
+      selectPatient(srv.id, pat.id, 'updates');
+      showToast(`Nouveau malade ${pat.name} créé (${srv.name} · ${bed}).`);
+    }
+
+    function submitNewLabModal(e) {
+      e.preventDefault();
+      const ctx = getCurrentPatientContext();
+      if (!ctx) return;
+      const { patient } = ctx;
+      const label = document.getElementById('mlab-label').value.trim() || '17/12 16h30';
+      const values = {};
+      PARAM_DEFS.forEach((def) => {
+        const el = document.getElementById('mlab-' + def.code);
+        if (!el) return;
+        const raw = el.value.trim().replace(',', '.');
+        if (raw !== '' && !Number.isNaN(Number(raw))) values[def.code] = Number(raw);
+      });
+      if (Object.keys(values).length === 0) {
+        alert('Saisissez au moins une valeur biologique.');
+        return;
+      }
+      patient.labs.push({ id: 'lab-' + Date.now(), label, source: 'Manuel', values });
+      state.modal = null;
+      state.activeTab = 'labs';
+      renderModal();
+      showToast(`Nouveau bilan (${label}) ajouté.`);
+    }
+
+    function submitTransferModal(e) {
+      e.preventDefault();
+      const ctx = getCurrentPatientContext();
+      if (!ctx) return;
+      const { service, patient } = ctx;
+      const targetSrvId = document.getElementById('tr-service').value;
+      const targetRoom = document.getElementById('tr-room').value;
+      const targetSrv = SERVICES.find((s) => s.id === targetSrvId);
+      if (!targetSrv) return;
+
+      if (service.id !== targetSrv.id) {
+        service.patients = service.patients.filter((p) => p.id !== patient.id);
+        targetSrv.patients.unshift(patient);
+      }
+      patient.bed = targetRoom;
+      state.selectedServiceId = targetSrv.id;
+      state.expandedServices.add(targetSrv.id);
+      patient.clinicalUpdates.unshift({
+        id: 'cu-tr-' + Date.now(),
+        time: 'Aujourd’hui · À l’instant',
+        author: 'Dr MOUDENE Anas',
+        note: `Transfert effectué vers ${targetSrv.name} · ${targetRoom}.`,
+        attachments: []
+      });
+      state.modal = null;
+      renderModal();
+      showToast(`Malade transféré vers ${targetSrv.name} · ${targetRoom}.`);
+    }
+
+    function submitDischargeModal(e) {
+      e.preventDefault();
+      const ctx = getCurrentPatientContext();
+      if (!ctx) return;
+      const { service, patient } = ctx;
+      const reason = document.getElementById('dis-reason').value;
+      const note = document.getElementById('dis-note').value.trim();
+
+      service.patients = service.patients.filter((p) => p.id !== patient.id);
+      patient.clinicalUpdates.unshift({
+        id: 'cu-dis-' + Date.now(),
+        time: 'Aujourd’hui · Clôture',
+        author: 'Dr MOUDENE Anas',
+        note: `Sortie du service (${reason})${note ? ' — ' + note : ''}.`,
+        attachments: []
+      });
+
+      state.archivedPatients.unshift({
+        serviceName: service.name,
+        dischargedAt: 'Aujourd’hui',
+        reason,
+        patient
+      });
+
+      state.modal = null;
+      state.view = 'home';
+      renderModal();
+      showToast(`Séjour clôturé et archivé pour ${patient.name} (${reason}).`);
+    }
+
+    function submitNewImagingModal(e) {
+      e.preventDefault();
+      const ctx = getCurrentPatientContext();
+      if (!ctx) return;
+      const { patient } = ctx;
+      const modality = document.getElementById('mimg-mod').value;
+      const title = document.getElementById('mimg-title').value.trim();
+      const date = document.getElementById('mimg-date').value.trim() || '17/12 16h15';
+      const author = document.getElementById('mimg-author').value.trim() || 'Dr MOUDENE Anas';
+      const indication = document.getElementById('mimg-indication').value.trim();
+      const findings = document.getElementById('mimg-findings').value.trim();
+      const conclusion = document.getElementById('mimg-conclusion').value.trim();
+      if (!title || !conclusion) return;
+
+      const newId = 'img-' + Date.now();
+      patient.imaging.unshift({
+        id: newId, modality, title, date, author, source: 'Saisie manuelle',
+        indication: indication || 'Surveillance clinique',
+        findings: findings || conclusion,
+        conclusion
+      });
+      state.modal = null;
+      state.activeTab = 'imaging';
+      state.imagingModalityFilter = 'Toutes';
+      state.selectedImagingId = newId;
+      renderModal();
+      showToast(`Compte rendu « ${title} » ajouté.`);
+    }
+
+    function renderModal() {
+      const root = document.getElementById('modal-root');
+      if (!state.modal) {
+        root.innerHTML = '';
+        return;
+      }
+
+      if (state.modal === 'new_patient') {
+        const firstSrv = SERVICES[0];
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onclick="if(event.target===this) closeModal()">
+            <form onsubmit="submitNewPatientModal(event)" class="w-full max-w-lg rounded-2xl border shadow-2xl p-6 space-y-4" style="background-color: var(--card-bg); border-color: var(--card-border);">
+              <div class="flex items-center justify-between"><h3 class="text-base font-bold">Ajouter un nouveau malade</h3><button type="button" onclick="closeModal()" class="text-xs font-semibold hover:underline cursor-pointer">Fermer</button></div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Nom *</label><input id="np-last" type="text" required class="w-full rounded-lg border px-2.5 py-2 uppercase" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
+                <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Prénom *</label><input id="np-first" type="text" required class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
+                <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Sexe</label><select id="np-sex" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);"><option value="H">Homme</option><option value="F">Femme</option></select></div>
+                <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Âge</label><input id="np-age" type="number" value="50" class="w-full rounded-lg border px-2.5 py-2 tabular-nums" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
+                <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Statut</label><select id="np-status" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);"><option value="stable">Stable</option><option value="vigilance">Vigilance</option><option value="critique">Critique</option></select></div>
+                <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Service *</label><select id="np-service" onchange="updateRoomOptions(this.value, 'np-room')" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);">${SERVICES.map((s) => `<option value="${s.id}">${escapeHtml(s.name)} (${escapeHtml(s.subtitle)})</option>`).join('')}</select></div>
+                <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Salle / Box / Chambre *</label><select id="np-room" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);">${firstSrv.rooms.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('')}</select></div>
+                <div class="col-span-2 sm:col-span-4"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Diagnostic</label><input id="np-dx" type="text" placeholder="Ex. : Choc septique à point de départ pulmonaire" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
+              </div>
+              <div class="flex justify-end gap-2 pt-2 border-t" style="border-color: var(--card-border);">
+                <button type="button" onclick="closeModal()" class="rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer" style="border-color: var(--card-border);">Annuler</button>
+                <button type="submit" class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FCF9F3;">Créer le malade</button>
+              </div>
+            </form>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.modal === 'preview_attachment' && state.previewAttachment) {
+        const att = state.previewAttachment;
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4" onclick="if(event.target===this) closeModal()">
+            <div class="w-full max-w-3xl rounded-2xl border shadow-2xl p-5 space-y-3" style="background-color: var(--card-bg); border-color: var(--card-border);">
+              <div class="flex items-center justify-between gap-2">
+                <div><span class="rounded-md px-2 py-0.5 text-[11px] font-bold mr-2" style="background-color: #3C5C37; color: #F4EFE6;">${att.kind}</span><span class="text-sm font-bold">${escapeHtml(att.name)}</span></div>
+                <button type="button" onclick="closeModal()" class="rounded-lg border px-3 py-1 text-xs font-semibold cursor-pointer" style="border-color: var(--card-border);">Fermer</button>
+              </div>
+              <div class="rounded-xl border p-3 flex items-center justify-center max-h-[75vh] overflow-auto" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+                ${att.mime.startsWith('image/') && att.dataUrl ? `<img src="${att.dataUrl}" alt="${escapeHtml(att.name)}" class="max-w-full max-h-[68vh] rounded-lg" />` : `<div class="p-8 text-center text-xs"><div class="font-bold text-sm">Document PDF joint</div><div>${escapeHtml(att.name)}</div></div>`}
+              </div>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const ctx = getCurrentPatientContext();
+      if (!ctx) {
+        root.innerHTML = '';
+        return;
+      }
+      const { service, patient } = ctx;
+
+      if (state.modal === 'new_lab') {
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onclick="if(event.target===this) closeModal()">
+            <form onsubmit="submitNewLabModal(event)" class="w-full max-w-2xl rounded-2xl border shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto" style="background-color: var(--card-bg); border-color: var(--card-border);">
+              <div class="flex items-center justify-between gap-2">
+                <div><h3 class="text-base font-bold">Saisir un nouveau bilan — ${escapeHtml(patient.name)}</h3><p class="text-xs" style="color: var(--ink-muted);">Ajoute une nouvelle colonne dans le Journal biologique</p></div>
+                <button type="button" onclick="closeModal()" class="text-xs font-semibold hover:underline cursor-pointer">Fermer</button>
+              </div>
+              <div class="text-xs"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Date & heure de prélèvement</label><input id="mlab-label" type="text" value="17/12 16h30" class="w-full rounded-xl border px-3 py-2 tabular-nums" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                ${PARAM_DEFS.map((def) => `<div><label class="block mb-1 font-semibold truncate" style="color: var(--ink-muted);">${escapeHtml(def.short)} ${def.unit ? `(${escapeHtml(def.unit)})` : ''}</label><input id="mlab-${def.code}" type="text" placeholder="—" class="w-full rounded-lg border px-2.5 py-1.5 tabular-nums" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>`).join('')}
+              </div>
+              <div class="flex justify-end gap-2 pt-2 border-t" style="border-color: var(--card-border);">
+                <button type="button" onclick="closeModal()" class="rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer" style="border-color: var(--card-border);">Annuler</button>
+                <button type="submit" class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FCF9F3;">Enregistrer le bilan</button>
+              </div>
+            </form>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.modal === 'transfer') {
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onclick="if(event.target===this) closeModal()">
+            <form onsubmit="submitTransferModal(event)" class="w-full max-w-md rounded-2xl border shadow-2xl p-6 space-y-4" style="background-color: var(--card-bg); border-color: var(--card-border);">
+              <div class="flex items-center justify-between"><h3 class="text-base font-bold">Transférer ${escapeHtml(patient.name)}</h3><button type="button" onclick="closeModal()" class="text-xs font-semibold hover:underline cursor-pointer">Fermer</button></div>
+              <div class="space-y-3 text-xs">
+                <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Service de destination</label><select id="tr-service" onchange="updateRoomOptions(this.value, 'tr-room')" class="w-full rounded-xl border px-3 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);">${SERVICES.map((s) => `<option value="${s.id}" ${s.id === service.id ? 'selected' : ''}>${escapeHtml(s.name)} (${escapeHtml(s.subtitle)})</option>`).join('')}</select></div>
+                <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Salle / Box / Chambre</label><select id="tr-room" class="w-full rounded-xl border px-3 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);">${service.rooms.map((rm) => `<option value="${escapeHtml(rm)}" ${rm === patient.bed ? 'selected' : ''}>${escapeHtml(rm)}</option>`).join('')}</select></div>
+              </div>
+              <div class="flex justify-end gap-2 pt-2 border-t" style="border-color: var(--card-border);">
+                <button type="button" onclick="closeModal()" class="rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer" style="border-color: var(--card-border);">Annuler</button>
+                <button type="submit" class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FCF9F3;">Confirmer le transfert</button>
+              </div>
+            </form>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.modal === 'discharge') {
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onclick="if(event.target===this) closeModal()">
+            <form onsubmit="submitDischargeModal(event)" class="w-full max-w-md rounded-2xl border shadow-2xl p-6 space-y-4" style="background-color: var(--card-bg); border-color: var(--card-border);">
+              <div class="flex items-center justify-between"><h3 class="text-base font-bold">Sortie & archivage — ${escapeHtml(patient.name)}</h3><button type="button" onclick="closeModal()" class="text-xs font-semibold hover:underline cursor-pointer">Fermer</button></div>
+              <div class="space-y-3 text-xs">
+                <div>
+                  <label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Mode de sortie</label>
+                  <select id="dis-reason" class="w-full rounded-xl border px-3 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+                    <option>Retour à domicile</option>
+                    <option>Transfert externe (CHU / autre établissement)</option>
+                    <option>Sortie contre avis médical</option>
+                    <option>Décès</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Note de synthèse finale</label>
+                  <textarea id="dis-note" rows="3" placeholder="Ordonnance de sortie, consignes de suivi…" class="w-full rounded-xl border p-2.5 outline-none resize-y" style="background-color: var(--canvas-bg); border-color: var(--card-border);"></textarea>
+                </div>
+              </div>
+              <div class="flex justify-end gap-2 pt-2 border-t" style="border-color: var(--card-border);">
+                <button type="button" onclick="closeModal()" class="rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer" style="border-color: var(--card-border);">Annuler</button>
+                <button type="submit" class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer bg-red-700 text-white">Valider la sortie</button>
+              </div>
+            </form>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.modal === 'new_imaging') {
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onclick="if(event.target===this) closeModal()">
+            <form onsubmit="submitNewImagingModal(event)" class="w-full max-w-xl rounded-2xl border shadow-2xl p-6 space-y-3.5" style="background-color: var(--card-bg); border-color: var(--card-border);">
+              <div class="flex items-center justify-between gap-2">
+                <div><h3 class="text-base font-bold">Nouveau compte rendu d’imagerie — ${escapeHtml(patient.name)}</h3><p class="text-xs" style="color: var(--ink-muted);">Ajouté dans l’onglet Imagerie</p></div>
+                <button type="button" onclick="closeModal()" class="text-xs font-semibold hover:underline cursor-pointer">Fermer</button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Modalité *</label><select id="mimg-mod" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);"><option>TDM / Scanner</option><option>Radiographie</option><option>Échographie / ETT</option><option>IRM</option></select></div>
+                <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Date & heure</label><input id="mimg-date" type="text" value="17/12 16h15" class="w-full rounded-lg border px-2.5 py-2 tabular-nums" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
+                <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Médecin / Radiologue</label><input id="mimg-author" type="text" value="Dr Berrada (Radiologie)" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Intitulé de l’examen *</label><input id="mimg-title" type="text" required placeholder="Ex. : TDM cérébrale sans injection" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
+                <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Indication</label><input id="mimg-indication" type="text" placeholder="Ex. : Contrôle post-réanimation" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
+              </div>
+              <div class="text-xs"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Conclusion *</label><textarea id="mimg-conclusion" rows="2" required placeholder="Synthèse principale…" class="w-full rounded-xl border p-2.5 outline-none resize-y" style="background-color: var(--canvas-bg); border-color: var(--card-border);"></textarea></div>
+              <div class="text-xs"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Compte rendu détaillé</label><textarea id="mimg-findings" rows="3" placeholder="Description complète…" class="w-full rounded-xl border p-2.5 outline-none resize-y" style="background-color: var(--canvas-bg); border-color: var(--card-border);"></textarea></div>
+              <div class="flex justify-end gap-2 pt-2 border-t" style="border-color: var(--card-border);">
+                <button type="button" onclick="closeModal()" class="rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer" style="border-color: var(--card-border);">Annuler</button>
+                <button type="submit" class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FCF9F3;">Enregistrer</button>
+              </div>
+            </form>
+          </div>
+        `;
+      }
+    }
+
+    // ---- Main Workspace Render ----
+
+    function renderWorkspace() {
+      const main = document.getElementById('main-workspace');
+      if (!main) return;
+
+      const toastHtml = state.toastMessage
+        ? `<div class="rounded-xl border px-4 py-2.5 text-xs font-semibold bg-emerald-600/12 border-emerald-600/30 text-emerald-900 flex flex-wrap items-center justify-between gap-2"><span>${escapeHtml(state.toastMessage)}</span>${state.toastHtmlAction || ''}</div>`
+        : '';
+
+      if (state.view === 'whatsapp') {
+        main.innerHTML = `<div class="space-y-4">${renderTopHeaderBar()}${toastHtml}${renderWhatsAppView()}</div>`;
+        return;
+      }
+
+      if (state.view === 'archives') {
+        main.innerHTML = `
+          <div class="space-y-5">
+            ${renderTopHeaderBar()}
+            ${toastHtml}
+            <section class="rounded-2xl border overflow-hidden" style="background-color: var(--card-bg); border-color: var(--card-border);">
+              <div class="px-5 py-3.5 border-b flex items-center justify-between gap-2" style="border-color: var(--card-border);">
+                <div>
+                  <h2 class="text-base font-bold">Malades sortis (Archives)</h2>
+                  <p class="text-xs" style="color: var(--ink-muted);">Séjours clôturés depuis VENUS</p>
+                </div>
+                <button type="button" onclick="goHome()" class="text-xs font-semibold underline cursor-pointer">← Retour au Journal clinique</button>
+              </div>
+              <div class="divide-y" style="border-color: var(--card-border);">
+                ${
+                  state.archivedPatients.length === 0
+                    ? '<div class="p-8 text-center text-xs" style="color: var(--ink-muted);">Aucun séjour clôturé pour le moment. Ouvrez une fiche malade puis cliquez sur « Sortie » pour tester l’archivage.</div>'
+                    : state.archivedPatients.map((a) => `
+                        <div class="px-5 py-4 space-y-1">
+                          <div class="flex items-center justify-between gap-2 text-xs">
+                            <div class="flex items-center gap-2">
+                              <span class="rounded-md px-2 py-0.5 font-semibold" style="background-color: var(--card-subtle);">${escapeHtml(a.serviceName)} · ${escapeHtml(a.patient.bed)}</span>
+                              <span class="font-bold text-sm">${escapeHtml(a.patient.name)}</span>
+                            </div>
+                            <span class="rounded-full px-2.5 py-0.5 font-semibold bg-stone-200 text-stone-700">${escapeHtml(a.reason)}</span>
+                          </div>
+                          <div class="text-xs" style="color: var(--ink-muted);">${escapeHtml(a.patient.dx)}</div>
+                        </div>
+                      `).join('')
+                }
+              </div>
+            </section>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.view === 'patient') {
+        const ctx = getCurrentPatientContext();
+        if (ctx) {
+          const { service, patient } = ctx;
+          const tabHtml = state.activeTab === 'labs' ? renderLabsTab(patient) : state.activeTab === 'imaging' ? renderImagingTab(patient) : renderUpdatesTab(patient);
+          main.innerHTML = `
+            <div data-zone="Fiche Malade" class="space-y-4">
+              ${toastHtml}
+
+              <section data-zone="Bandeau malade" class="rounded-2xl border p-5 space-y-3" style="background-color: var(--card-bg); border-color: var(--card-border);">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <button type="button" onclick="goHome()" class="text-xs font-semibold hover:underline cursor-pointer" style="color: var(--ink-muted);">← Journal clinique</button>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="openModal('new_lab')" class="rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FCF9F3;">+ Nouveau bilan</button>
+                    <button type="button" onclick="setTab('updates')" class="rounded-xl border px-3.5 py-1.5 text-xs font-semibold cursor-pointer hover:opacity-85" style="background-color: var(--card-subtle); border-color: var(--card-border);">+ Mise à jour d’état</button>
+                    <button type="button" onclick="openModal('transfer')" class="rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer hover:opacity-85" style="background-color: var(--canvas-bg); border-color: var(--card-border);">Transférer</button>
+                    <button type="button" onclick="openModal('discharge')" class="rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer text-red-700 hover:bg-red-50" style="border-color: var(--card-border);">Sortie</button>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                  <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2.5">
+                      <span class="rounded-lg px-2.5 py-1 text-xs font-bold" style="background-color: #3C5C37; color: #F4EFE6;">${escapeHtml(service.name)} · ${escapeHtml(patient.bed)}</span>
+                      <h1 class="text-xl md:text-2xl font-bold tracking-tight">${escapeHtml(patient.name)}</h1>
+                      <span class="text-xs font-semibold tabular-nums rounded-md px-2 py-0.5" style="background-color: var(--card-subtle); color: var(--ink-muted);">${patient.sex === 'H' ? 'Homme' : 'Femme'}, ${patient.age} ans · ${escapeHtml(patient.stayDay)}</span>
+                    </div>
+                    <p class="text-xs md:text-sm" style="color: var(--ink-muted);">${escapeHtml(patient.dx)}</p>
+                  </div>
+
+                  <div class="flex items-center gap-1.5 rounded-xl border p-1" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+                    ${['critique', 'vigilance', 'stable'].map((st) => {
+                      const active = patient.status === st;
+                      const activeBg = st === 'critique' ? '#DC2626' : st === 'vigilance' ? '#D97706' : '#3C5C37';
+                      return `<button type="button" onclick="changePatientStatus('${st}')" class="rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer transition-colors" style="background-color: ${active ? activeBg : 'transparent'}; color: ${active ? '#FFFFFF' : 'var(--ink-muted)'};">${statusLabel(st)}</button>`;
+                    }).join('')}
+                  </div>
+                </div>
+              </section>
+
+              <div data-zone="Onglets fiche malade" class="flex flex-wrap items-center gap-2 border-b pb-2.5" style="border-color: var(--card-border);">
+                ${[
+                  { id: 'updates', label: `Journal clinique (${(patient.clinicalUpdates || []).length})`, zone: 'Onglet : Journal clinique' },
+                  { id: 'labs', label: `Journal biologique (${(patient.labs || []).length})`, zone: 'Onglet : Journal biologique' },
+                  { id: 'imaging', label: `Imagerie (${(patient.imaging || []).length})`, zone: 'Onglet : Imagerie' }
+                ].map((t) => {
+                  const active = state.activeTab === t.id;
+                  return `<button type="button" data-zone="${t.zone}" onclick="setTab('${t.id}')" class="rounded-xl px-4 py-2 text-xs font-bold cursor-pointer border transition-colors" style="background-color: ${active ? 'var(--accent)' : 'var(--card-bg)'}; border-color: ${active ? 'var(--accent)' : 'var(--card-border)'}; color: ${active ? '#FCF9F3' : 'var(--ink)'};">${t.label}</button>`;
+                }).join('')}
+              </div>
+
+              ${tabHtml}
+            </div>
+          `;
+          return;
+        }
+      }
+
+      const journalEntries = allPatientsFlat();
+      main.innerHTML = `
+        <div data-zone="Accueil — Journal clinique" class="space-y-5">
+          ${renderTopHeaderBar()}
+          ${toastHtml}
+
+          <section data-zone="Journal clinique" class="rounded-2xl border overflow-hidden" style="background-color: var(--card-bg); border-color: var(--card-border);">
+            <div class="px-5 py-3.5 border-b flex flex-wrap items-center justify-between gap-2" style="border-color: var(--card-border);">
+              <div>
+                <h2 class="text-base font-bold tracking-tight">Journal clinique</h2>
+                <p class="text-xs" style="color: var(--ink-muted);">Mises à jour récentes de l’état des malades sur l’ensemble des services</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="state.view='archives'; renderWorkspace();" class="rounded-full border px-3 py-1 text-xs font-semibold cursor-pointer hover:opacity-85" style="background-color: var(--canvas-bg); border-color: var(--card-border); color: var(--ink-muted);">
+                  Archives (${state.archivedPatients.length})
+                </button>
+                <span class="tabular-nums rounded-full px-2.5 py-1 text-xs font-semibold" style="background-color: var(--card-subtle); color: var(--ink-muted);">
+                  ${journalEntries.length} entrées
+                </span>
+              </div>
+            </div>
+
+            <div class="divide-y" style="border-color: var(--card-border);">
+              ${journalEntries.map(({ service, patient }) => `
+                <button type="button" onclick="selectPatient('${service.id}', '${patient.id}', 'updates')" class="w-full px-5 py-4 text-left cursor-pointer transition-colors hover:bg-[#F3ECE0] space-y-1.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2 min-w-0">
+                      <span class="rounded-md px-2.5 py-0.5 text-xs font-semibold shrink-0" style="background-color: var(--accent-soft); color: var(--accent-ink);">${escapeHtml(service.name)} · ${escapeHtml(patient.bed)}</span>
+                      <span class="font-bold text-sm truncate">${escapeHtml(patient.name)}</span>
+                      <span class="text-xs tabular-nums" style="color: var(--ink-muted);">${patient.age} ans</span>
+                    </div>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                      <span class="text-xs tabular-nums" style="color: var(--ink-muted);">${escapeHtml(patient.time)}</span>
+                      <span class="rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusPillClasses(patient.status)}">${statusLabel(patient.status)}</span>
+                    </div>
+                  </div>
+                  <div class="text-xs font-medium">${escapeHtml(patient.updateNote)}</div>
+                  <div class="text-xs truncate" style="color: var(--ink-muted);">${escapeHtml(patient.dx)}</div>
+                </button>
+              `).join('')}
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    function renderAll() {
+      const app = document.getElementById('app');
+      if (!state.authenticated) {
+        app.innerHTML = renderLoginScreen();
+        return;
+      }
+
+      app.innerHTML = `
+        <div class="min-h-screen flex flex-col md:flex-row">
+          <aside class="w-full md:w-72 shrink-0 flex flex-col border-b md:border-b-0 md:border-r" style="background-color: var(--sidebar-bg); color: var(--sidebar-text); border-color: var(--sidebar-border);">
+            <div data-zone="Logo VENUS" class="px-5 pt-6 pb-5 border-b flex flex-col items-center cursor-pointer" style="border-color: var(--sidebar-border);" onclick="goHome()" title="Revenir au Journal clinique">
+              <img src="${LOGO_BEIGE}" alt="VENUS" class="w-40 h-auto select-none" />
+            </div>
+
+            <div data-zone="Recherche malades" class="px-3.5 pt-3.5 pb-2">
+              <div class="relative">
+                <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 opacity-70" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+                <input id="search-input" type="text" value="${escapeHtml(state.searchQuery)}" placeholder="Rechercher un malade…" oninput="handleSearch(this.value)" class="w-full rounded-lg pl-9 pr-3 py-2 text-xs outline-none border" style="background-color: var(--sidebar-surface); border-color: var(--sidebar-border); color: var(--sidebar-text);" />
+              </div>
+            </div>
+
+            <div data-zone="Barre latérale — Services" class="px-4 pt-2 pb-1 flex items-center justify-between text-xs font-semibold tracking-wide uppercase opacity-75">
+              <span>Services</span>
+              <button type="button" onclick="goHome()" class="text-xs font-medium normal-case underline-offset-2 hover:underline cursor-pointer">Accueil</button>
+            </div>
+
+            <nav id="services-nav" data-zone="Barre latérale — Services" class="flex-1 overflow-y-auto px-2.5 pb-3 space-y-1"></nav>
+
+            <div data-zone="Pied de barre latérale" class="px-4 py-3 border-t space-y-2.5 text-xs" style="border-color: var(--sidebar-border);">
+              <div class="min-w-0">
+                <div class="font-semibold truncate">${escapeHtml((state.currentUser && state.currentUser.name) || 'Dr MOUDENE Anas')}</div>
+                <div class="opacity-75 truncate">${escapeHtml((state.currentUser && state.currentUser.role) || 'Anesthésiste-Réanimateur')}</div>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button type="button" onclick="closeAppKeepingSession()" title="Revenir à l'écran d'ouverture en gardant la session active" class="rounded-md px-2 py-1.5 text-xs font-medium border cursor-pointer hover:opacity-90" style="background-color: var(--sidebar-surface); border-color: var(--sidebar-border); color: var(--sidebar-text);">
+                  Fermer
+                </button>
+                <button type="button" onclick="logoutSession()" title="Se déconnecter (identifiant et mot de passe requis au prochain accès)" class="rounded-md px-2 py-1.5 text-xs font-medium border cursor-pointer hover:opacity-90" style="background-color: rgba(127, 29, 29, 0.35); border-color: rgba(254, 202, 202, 0.35); color: #FEE2E2;">
+                  Déconnexion
+                </button>
+              </div>
+            </div>
+          </aside>
+
+          <div class="flex-1 min-w-0 flex flex-col">
+            <main id="main-workspace" data-zone="Interface principale (Beige)" class="flex-1 p-5 md:p-7 max-w-6xl w-full mx-auto pb-24"></main>
+          </div>
+        </div>
+      `;
+
+      renderSidebar();
+      renderWorkspace();
+    }
+
+    document.addEventListener('click', () => {
+      if (state.notifOpen) {
+        state.notifOpen = false;
+        renderWorkspace();
+      }
+    });
+
+    renderAll();
+
+    // ---- Post-it Annotations System ----
+    const STORAGE_KEY = 'venus_parcours_complet_postits_v1';
+    let interactionMode = 'nav';
+    let drawerOpen = false;
+    let postits = [];
+    try {
+      postits = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    } catch {
+      postits = [];
+    }
+
+    function savePostits() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(postits)); } catch {}
+    }
+
+    function setInteractionMode(mode) {
+      interactionMode = mode;
+      const btnPostit = document.getElementById('btn-mode-postit');
+      const btnNav = document.getElementById('btn-mode-nav');
+      const banner = document.getElementById('postit-mode-banner');
+      const appEl = document.getElementById('app');
+
+      if (mode === 'postit') {
+        btnPostit.style.backgroundColor = '#3C5C37';
+        btnPostit.style.color = '#F4EFE6';
+        btnNav.style.backgroundColor = 'transparent';
+        btnNav.style.color = '#556152';
+        banner.classList.remove('hidden');
+        appEl.style.cursor = 'crosshair';
+      } else {
+        btnNav.style.backgroundColor = '#24211D';
+        btnNav.style.color = '#FCF9F3';
+        btnPostit.style.backgroundColor = 'transparent';
+        btnPostit.style.color = '#556152';
+        banner.classList.add('hidden');
+        appEl.style.cursor = '';
+      }
+    }
+
+    function toggleDrawer(force) {
+      drawerOpen = typeof force === 'boolean' ? force : !drawerOpen;
+      document.getElementById('postit-drawer').classList.toggle('hidden', !drawerOpen);
+      if (drawerOpen) renderDrawer();
+    }
+
+    function renderDrawer() {
+      const list = document.getElementById('drawer-list');
+      document.getElementById('drawer-count').textContent = String(postits.length);
+      if (postits.length === 0) {
+        list.innerHTML = '<div class="py-4 text-center opacity-70">Aucun post-it posé pour le moment.</div>';
+        return;
+      }
+      list.innerHTML = postits.map((p, idx) => `
+        <div class="rounded-xl border p-2.5 space-y-1" style="background-color: #FFF8DC; border-color: #E2CE8A; color: #2A2210;">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold">#${idx + 1} · ${escapeHtml(p.zone)}</span>
+            <button type="button" onclick="focusPostit('${p.id}')" class="underline cursor-pointer">Voir</button>
+          </div>
+          <div class="whitespace-pre-wrap">${p.text ? escapeHtml(p.text) : '<span class="italic opacity-65">(vide)</span>'}</div>
+        </div>
+      `).join('');
+    }
+
+    function focusPostit(id) {
+      postits = postits.map((p) => ({ ...p, open: p.id === id }));
+      savePostits();
+      renderPostits();
+    }
+
+    function togglePostitOpen(id) {
+      postits = postits.map((p) => (p.id === id ? { ...p, open: !p.open } : p));
+      savePostits();
+      renderPostits();
+    }
+
+    function updatePostitText(id, text) {
+      postits = postits.map((p) => (p.id === id ? { ...p, text } : p));
+      savePostits();
+      if (drawerOpen) renderDrawer();
+    }
+
+    function closePostitCard(id) {
+      postits = postits.map((p) => (p.id === id ? { ...p, open: false } : p));
+      savePostits();
+      renderPostits();
+    }
+
+    function deletePostit(id) {
+      postits = postits.filter((p) => p.id !== id);
+      savePostits();
+      renderPostits();
+      if (drawerOpen) renderDrawer();
+    }
+
+    function clearAllPostits() {
+      if (postits.length === 0) return;
+      postits = [];
+      savePostits();
+      renderPostits();
+      if (drawerOpen) renderDrawer();
+    }
+
+    function renderPostits() {
+      const layer = document.getElementById('postits-layer');
+      document.getElementById('postit-count').textContent = String(postits.length);
+      document.getElementById('drawer-count').textContent = String(postits.length);
+
+      layer.innerHTML = postits.map((p, idx) => {
+        const leftPct = Math.min(94, Math.max(2, p.xPct));
+        const topPct = Math.min(90, Math.max(4, p.yPct));
+        const alignRight = leftPct > 65;
+        const alignTop = topPct > 65;
+
+        const cardHtml = p.open
+          ? `
+            <div class="absolute w-64 rounded-xl border shadow-2xl p-3 space-y-2 pointer-events-auto" style="background-color: #FFF8DC; border-color: #D4B96A; color: #2A2210; ${alignRight ? 'right: 0;' : 'left: 0;'} ${alignTop ? 'bottom: 34px;' : 'top: 34px;'}">
+              <div class="flex items-center justify-between gap-2 text-xs font-bold">
+                <span class="truncate">Post-it #${idx + 1} · ${escapeHtml(p.zone)}</span>
+                <button type="button" onclick="deletePostit('${p.id}')" class="text-red-700 hover:underline shrink-0 cursor-pointer">Suppr.</button>
+              </div>
+              <textarea id="ta-${p.id}" rows="3" placeholder="Écrivez votre remarque ici…" oninput="updatePostitText('${p.id}', this.value)" onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){closePostitCard('${p.id}');}" class="w-full rounded-lg border p-2 text-xs outline-none resize-y" style="background-color: #FFFCF0; border-color: #DFC983; color: #1C1A17;">${escapeHtml(p.text || '')}</textarea>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs opacity-65">Ctrl+Entrée</span>
+                <button type="button" onclick="closePostitCard('${p.id}')" class="rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer" style="background-color: #3C5C37; color: #F4EFE6;">Valider</button>
+              </div>
+            </div>
+          `
+          : '';
+
+        return `
+          <div class="absolute pointer-events-auto" style="left: ${leftPct}%; top: ${topPct}%; transform: translate(-50%, -50%);">
+            <button type="button" onclick="togglePostitOpen('${p.id}')" class="w-7 h-7 rounded-full border-2 shadow-md text-xs font-bold flex items-center justify-center cursor-pointer transition-transform hover:scale-110 tabular-nums" style="background-color: #F6D860; border-color: #2A2210; color: #2A2210;">${idx + 1}</button>
+            ${cardHtml}
+          </div>
+        `;
+      }).join('');
+
+      const openOne = postits.find((p) => p.open);
+      if (openOne) {
+        const ta = document.getElementById('ta-' + openOne.id);
+        if (ta && document.activeElement !== ta) {
+          ta.focus();
+          ta.setSelectionRange(ta.value.length, ta.value.length);
+        }
+      }
+    }
+
+    document.getElementById('app').addEventListener(
+      'click',
+      (e) => {
+        if (interactionMode !== 'postit') return;
+        e.preventDefault();
+        e.stopPropagation();
+        const zoneEl = e.target.closest('[data-zone]');
+        const zone = zoneEl ? zoneEl.getAttribute('data-zone') : 'Maquette Parcours complet';
+        const xPct = (e.clientX / window.innerWidth) * 100;
+        const yPct = (e.clientY / window.innerHeight) * 100;
+        const id = 'p-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+        postits = postits.map((p) => ({ ...p, open: false }));
+        postits.push({ id, xPct, yPct, zone, text: '', open: true });
+        savePostits();
+        renderPostits();
+      },
+      true
+    );
+
+    async function copyAllComments() {
+      const btn = document.getElementById('btn-copy-comments');
+      if (postits.length === 0) {
+        btn.textContent = 'Aucun post-it !';
+        setTimeout(() => (btn.textContent = 'Copier mes commentaires'), 1600);
+        return;
+      }
+      const lines = ['Mes commentaires sur la maquette VENUS (Parcours complet) :'];
+      postits.forEach((p, idx) => {
+        const txt = (p.text || '').trim() || '(sans texte)';
+        lines.push(`${idx + 1}. [${p.zone}] ${txt}`);
+      });
+      const out = lines.join('\n');
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(out);
+          copied = true;
+        }
+      } catch {}
+      if (!copied) {
+        const ta = document.createElement('textarea');
+        ta.value = out;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { copied = document.execCommand('copy'); } catch {}
+        document.body.removeChild(ta);
+      }
+      btn.textContent = copied ? 'Commentaires copiés !' : 'Ouvrir "Post-its" pour lire';
+      setTimeout(() => (btn.textContent = 'Copier mes commentaires'), 2000);
+    }
+
+    setInteractionMode('nav');
+    renderPostits();
+  </script>
+</body>
+</html>
