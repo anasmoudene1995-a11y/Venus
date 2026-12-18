@@ -77,6 +77,10 @@ export function defaultStaffAiConfig(): StaffAiConfig {
   };
 }
 
+export function isStaffProviderId(value: unknown): value is StaffProviderId {
+  return typeof value === 'string' && Object.hasOwn(AI_PROVIDERS, value);
+}
+
 export function getActiveModelLabel(cfg: Pick<SafeStaffAiConfig, 'provider' | 'model' | 'customModel'>): string {
   const prov = AI_PROVIDERS[cfg.provider];
   const provLabel = prov ? prov.label : cfg.provider;

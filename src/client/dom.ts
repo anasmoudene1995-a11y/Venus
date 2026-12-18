@@ -101,6 +101,20 @@ export function renderBackHomeButton(): string {
   `;
 }
 
+/** Reads the current value of a form field safely by element ID. */
+export function readFieldValue(id: string): string {
+  const el = document.getElementById(id);
+  if (el && 'value' in el && typeof el.value === 'string') return el.value;
+  return '';
+}
+
+/** Reads the checked state of a checkbox field safely by element ID. */
+export function readFieldChecked(id: string, fallback = false): boolean {
+  const el = document.getElementById(id);
+  if (el && 'checked' in el && typeof el.checked === 'boolean') return el.checked;
+  return fallback;
+}
+
 export function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

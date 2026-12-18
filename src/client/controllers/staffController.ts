@@ -1,27 +1,29 @@
-import { AI_PROVIDERS } from '../../shared/providers.js';
+import { AI_PROVIDERS, isStaffProviderId } from '../../shared/providers.js';
 import type { AttachmentItem, StaffProviderId } from '../../shared/types.js';
 import { ApiError, api } from '../api.js';
-import { escapeHtml, readFileAsDataUrl, setSelectOptions } from '../dom.js';
+import { escapeHtml, readFieldChecked, readFieldValue, readFileAsDataUrl, setSelectOptions } from '../dom.js';
 import { clientState, type ActionHandler } from '../state.js';
 import { refreshWorkspace, renderApp, renderModalRoot, showToast } from './renderController.js';
 
 function parseProviderId(raw: string | undefined, fallback: StaffProviderId = 'deepseek'): StaffProviderId {
-  if (raw && raw in AI_PROVIDERS) return raw as StaffProviderId;
-  return fallback;
+  return isStaffProviderId(raw) ? raw : fallback;
 }
 
 export async function openStaffView(patientId?: string): Promise<void> {
   const { nav, staff } = clientState;
   if (patientId) staff.patientId = patientId;
+  const pid = staff.patientId || 'r1';
   nav.view = 'staff';
   staff.setupProvider = staff.config.provider;
   renderApp();
 
   if (staff.config.configured && staff.config.hasApiKey) {
     try {
-      const data = await api.getStaffChat(staff.patientId || 'r1');
-      staff.chats[staff.patientId || 'r1'] = data.messages;
-      renderApp();
+      const data = await api.getStaffChat(pid);
+      staff.chats[pid] = data.messages;
+      if (clientState.nav.view === 'staff' && (clientState.staff.patientId || 'r1') === pid) {
+        renderApp();
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Impossible de charger Staff Médical.');
     }
@@ -96,8 +98,6 @@ export const staffActions: Record<string, ActionHandler> = {
   'reset-staff-prompt': async () => {
     const res = await api.resetStaffPrompt();
     clientState.staff.config = res.config;
-    const ta = document.getElementById('staff-prompt-editor') as HTMLTextAreaElement | null;
-    if (ta) ta.value = res.config.systemPrompt;
     showToast('Instructions Staff Médical réinitialisées par défaut.');
   },
   'clear-staff-key': async () => {
@@ -162,10 +162,43 @@ export function handleModalProviderChange(select: HTMLSelectElement): void {
       setSelectOptions(modelSel, []);
     }
   }
-  wrap?.classList.toggle('hidden', meta.models.length > 0 && prov !== 'custom');
+  const showCustom = meta.models.length === 0 || prov === 'custom';
+  wrap?.classList.toggle('hidden', !showCustom);
+  if (!showCustom) {
+    const customInp = document.getElementById('modal-custom-model');
+    if (customInp && 'value' in customInp) (customInp as HTMLInputElement).value = '';
+  }
   if (urlInp) urlInp.value = meta.baseUrl;
   if (keyInp) keyInp.placeholder = meta.keyPlaceholder;
 }
+
+export const staffChangeHandlers: Record<string, (target: HTMLElement) => Promise<void> | void> = {
+  'setup-model-select': (el) => {
+    const isOther = el instanceof HTMLSelectElement && el.value === '__other__';
+    document.getElementById('setup-custom-wrap')?.classList.toggle('hidden', !isOther);
+    if (!isOther) {
+      const customInp = document.getElementById('setup-custom-model');
+      if (customInp instanceof HTMLInputElement) customInp.value = '';
+    }
+  },
+  'modal-provider-select': (el) => {
+    if (el instanceof HTMLSelectElement) handleModalProviderChange(el);
+  },
+  'modal-model-select': (el) => {
+    const isOther = el instanceof HTMLSelectElement && el.value === '__other__';
+    document.getElementById('modal-custom-model-wrap')?.classList.toggle('hidden', !isOther);
+    if (!isOther) {
+      const customInp = document.getElementById('modal-custom-model');
+      if (customInp instanceof HTMLInputElement) customInp.value = '';
+    }
+  },
+  'staff-patient-select': (el) => {
+    if (el instanceof HTMLSelectElement) return openStaffView(el.value);
+  },
+  'staff-file-input': (el) => {
+    if (el instanceof HTMLInputElement) return handleStaffFilesSelected(el);
+  }
+};
 
 export async function handleStaffFilesSelected(input: HTMLInputElement): Promise<void> {
   const files = Array.from(input.files ?? []);
@@ -187,11 +220,6 @@ export async function handleStaffFilesSelected(input: HTMLInputElement): Promise
   renderApp();
 }
 
-function readInputValue(id: string): string {
-  const el = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
-  return el ? el.value.trim() : '';
-}
-
 function resolveModelSelection(
   prov: StaffProviderId,
   presetVal: string,
@@ -199,16 +227,18 @@ function resolveModelSelection(
   defaultModel: string
 ): string {
   if (prov === 'custom' || presetVal === '__other__') return customVal;
-  return customVal || presetVal || defaultModel;
+  return presetVal || defaultModel;
 }
 
 export async function handleStaffSetupSubmit(): Promise<void> {
   const { staff } = clientState;
   const prov = parseProviderId(staff.setupProvider);
   const meta = AI_PROVIDERS[prov];
-  const customVal = readInputValue('setup-custom-model');
-  const model = resolveModelSelection(prov, readInputValue('setup-model-select'), customVal, meta.defaultModel);
-  const apiKey = readInputValue('setup-api-key');
+  const presetVal = readFieldValue('setup-model-select').trim();
+  const rawCustomVal = readFieldValue('setup-custom-model').trim();
+  const customVal = prov === 'custom' || presetVal === '__other__' ? rawCustomVal : '';
+  const model = resolveModelSelection(prov, presetVal, customVal, meta.defaultModel);
+  const apiKey = readFieldValue('setup-api-key').trim();
 
   if (!model || !apiKey) {
     staff.setupError = !model
@@ -218,15 +248,14 @@ export async function handleStaffSetupSubmit(): Promise<void> {
     return;
   }
 
-  const anonChk = document.getElementById('setup-anonymize-chk') as HTMLInputElement | null;
   staff.setupError = '';
   const res = await api.saveStaffConfig({
     provider: prov,
     model,
     customModel: customVal,
     apiKey,
-    baseUrl: readInputValue('setup-base-url') || meta.baseUrl,
-    anonymize: anonChk ? anonChk.checked : true
+    baseUrl: readFieldValue('setup-base-url').trim() || meta.baseUrl,
+    anonymize: readFieldChecked('setup-anonymize-chk', true)
   });
   staff.config = res.config;
   await openStaffView(staff.patientId);
@@ -234,23 +263,22 @@ export async function handleStaffSetupSubmit(): Promise<void> {
 }
 
 export async function handleModalStaffPromptSubmit(): Promise<void> {
-  const prov = parseProviderId(readInputValue('modal-provider-select'), clientState.staff.config.provider);
+  const prov = parseProviderId(readFieldValue('modal-provider-select').trim(), clientState.staff.config.provider);
   const meta = AI_PROVIDERS[prov];
-  const sel = document.getElementById('modal-model-select') as HTMLSelectElement | null;
-  const presetVal = sel && !sel.classList.contains('hidden') ? sel.value : '';
-  const customVal = readInputValue('modal-custom-model');
+  const sel = document.getElementById('modal-model-select');
+  const presetVal = sel instanceof HTMLSelectElement && !sel.classList.contains('hidden') ? sel.value.trim() : '';
+  const rawCustomVal = readFieldValue('modal-custom-model').trim();
+  const customVal = prov === 'custom' || presetVal === '__other__' ? rawCustomVal : '';
   const model = resolveModelSelection(prov, presetVal, customVal, meta.defaultModel);
-  const anonChk = document.getElementById('staff-anonymize-chk') as HTMLInputElement | null;
-  const promptTa = document.getElementById('staff-prompt-editor') as HTMLTextAreaElement | null;
 
   const res = await api.saveStaffConfig({
     provider: prov,
     model,
     customModel: customVal,
-    apiKey: readInputValue('modal-api-key'),
-    baseUrl: readInputValue('modal-base-url') || meta.baseUrl,
-    anonymize: anonChk ? anonChk.checked : true,
-    systemPrompt: promptTa ? promptTa.value : ''
+    apiKey: readFieldValue('modal-api-key').trim(),
+    baseUrl: readFieldValue('modal-base-url').trim() || meta.baseUrl,
+    anonymize: readFieldChecked('staff-anonymize-chk', true),
+    systemPrompt: readFieldValue('staff-prompt-editor')
   });
   clientState.staff.config = res.config;
   clientState.ui.modal = null;

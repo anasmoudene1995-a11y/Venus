@@ -6,10 +6,13 @@ import test from 'node:test';
 import type { NextFunction, Response } from 'express';
 import {
   clearSessionCookie,
-  getAuthenticatedUser,
   parseCookies,
+  parseNumericLabMap,
+  readBodyRecordOr400,
   requireAuth,
-  sanitizeBasicHtml,
+  requireAuthenticatedUserOr401,
+  resolveAge,
+  sanitizeAttachmentsInput,
   SESSION_COOKIE_NAME,
   setSessionCookie,
   type AuthenticatedRequest
@@ -59,7 +62,7 @@ test('parseCookies decodes valid pairs and ignores empty entries', () => {
 
 test('sanitizeBasicHtml strips scripts, styles, iframes, and inline event handlers', () => {
   const dirty = '<p onclick="alert(1)">Note</p><script>evil()</script><style>body{}</style><iframe src="x"></iframe>';
-  const clean = sanitizeBasicHtml(dirty);
+  const clean = sanitizeHtmlFallback(dirty);
   assert.equal(clean.includes('<script'), false);
   assert.equal(clean.includes('<style'), false);
   assert.equal(clean.includes('<iframe'), false);
@@ -82,7 +85,7 @@ test('requireAuth, cookies helpers, and getAuthenticatedUser enforce authenticat
     middleware(unauthReq, res, next);
     assert.equal(state.statusCode, 401);
     assert.equal(nextCalled, false);
-    assert.equal(getAuthenticatedUser(unauthReq, res), null);
+    assert.equal(requireAuthenticatedUserOr401(unauthReq, res), null);
 
     const session = store.createSession('doc-anas');
     const authReq = { headers: { cookie: `${SESSION_COOKIE_NAME}=${session.id}` } } as AuthenticatedRequest;
@@ -90,7 +93,7 @@ test('requireAuth, cookies helpers, and getAuthenticatedUser enforce authenticat
     middleware(authReq, res2, next);
     assert.equal(nextCalled, true);
     assert.equal(authReq.venusUser?.id, 'doc-anas');
-    assert.equal(getAuthenticatedUser(authReq, res2)?.id, 'doc-anas');
+    assert.equal(requireAuthenticatedUserOr401(authReq, res2)?.id, 'doc-anas');
 
     setSessionCookie(res2, session.id);
     clearSessionCookie(res2);
@@ -112,4 +115,22 @@ test('shared html helpers escape markup, format bold/breaks, and strip dangerous
   assert.equal(clean.includes('onclick='), false);
   assert.equal(clean.includes('<object'), false);
   assert.equal(clean.includes('<embed'), false);
+});
+
+test('http validators enforce strict attachment dataUrls, finite lab maps, JSON body records, and age 0', () => {
+  assert.equal(sanitizeAttachmentsInput('bad'), null);
+  assert.equal(sanitizeAttachmentsInput([null]), null);
+  assert.equal(sanitizeAttachmentsInput([{ id: '1', name: 'x', kind: 'ECG', mime: 'image/png', dataUrl: 'javascript:alert(1)' }]), null);
+  assert.equal(sanitizeAttachmentsInput([{ id: '1', name: 'x', kind: 'ECG', mime: 'image/png', dataUrl: 'data:image/png;base64,AAAA"' }]), null);
+  const okAtt = sanitizeAttachmentsInput([{ id: '1', name: 'ecg.png', kind: 'ECG', mime: 'image/png', dataUrl: 'data:image/png;base64,AAAA' }]);
+  assert.equal(okAtt?.length, 1);
+
+  assert.equal(parseNumericLabMap({ hb: 12.5, k: 'bad' }), null);
+  assert.deepEqual(parseNumericLabMap({ hb: '12,5', empty: '' }), { hb: 12.5 });
+  assert.equal(resolveAge(0, 45), 0);
+  assert.equal(resolveAge('bad', 45), 45);
+
+  const { res, state } = createMockRes();
+  assert.equal(readBodyRecordOr400({ body: [] } as unknown as AuthenticatedRequest, res), null);
+  assert.equal(state.statusCode, 400);
 });

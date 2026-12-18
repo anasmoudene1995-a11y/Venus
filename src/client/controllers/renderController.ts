@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { escapeHtml, mountHtml } from '../dom.js';
-import { clientState, getCurrentPatientContext } from '../state.js';
+import { clientState, getCurrentPatientContext, resetClientState } from '../state.js';
 import { renderHomeView } from '../views/homeView.js';
 import { renderLoginScreen } from '../views/loginView.js';
 import { renderModals } from '../views/modalsView.js';
@@ -13,6 +13,7 @@ import { renderWhatsAppView } from '../views/whatsappView.js';
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function renderModalRoot(): void {
+  if (typeof document === 'undefined') return;
   const root = document.getElementById('modal-root');
   if (!root) return;
   mountHtml(root, renderModals());
@@ -42,7 +43,15 @@ function renderMainContent(): string {
   return `<div class="space-y-5">${toastHtml}${renderHomeView()}</div>`;
 }
 
+export function clearToastTimer(): void {
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = undefined;
+  }
+}
+
 export function renderApp(): void {
+  if (typeof document === 'undefined') return;
   const app = document.getElementById('app');
   if (!app) return;
 
@@ -65,11 +74,12 @@ export function renderApp(): void {
 
 export function handleUnauthorizedSession(): void {
   if (!clientState.auth.authenticated) return;
-  clientState.auth.authenticated = false;
-  clientState.auth.currentUser = null;
-  clientState.auth.authMode = clientState.auth.rememberedAccount ? 'quick' : 'login';
+  clearToastTimer();
+  const remembered = clientState.auth.rememberedAccount;
+  resetClientState();
+  clientState.auth.rememberedAccount = remembered;
+  clientState.auth.authMode = remembered ? 'quick' : 'login';
   clientState.auth.loginNotice = 'Session expirée : veuillez vous reconnecter.';
-  clientState.ui.modal = null;
   renderApp();
 }
 
@@ -77,7 +87,7 @@ export function showToast(msg: string, actionHtml = ''): void {
   clientState.ui.toastMessage = msg;
   clientState.ui.toastActionHtml = actionHtml;
   renderApp();
-  if (toastTimer) clearTimeout(toastTimer);
+  clearToastTimer();
   toastTimer = setTimeout(() => {
     clientState.ui.toastMessage = '';
     clientState.ui.toastActionHtml = '';

@@ -32,6 +32,12 @@ test('encryptSecret and decryptSecret roundtrip AES-256-GCM payloads cleanly', (
     assert.equal(decryptSecret(encrypted, key), 'sk-deepseek-test-123456');
     assert.equal(decryptSecret('', key), '');
     assert.equal(decryptSecret('invalid:payload:data', key), '');
+
+    // Corrupt .venus.key is backed up and replaced by a valid 32-byte key
+    fs.writeFileSync(path.join(tmpDir, '.venus.key'), 'corrupt-short-key', 'utf8');
+    const regenerated = ensureMasterKey(tmpDir);
+    assert.equal(regenerated.length, 32);
+    assert.equal(fs.readdirSync(tmpDir).some((f) => f.startsWith('.venus.key.corrupt.')), true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

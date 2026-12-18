@@ -1,4 +1,4 @@
-import { PARAM_DEFS } from '../../shared/labParams.js';
+import { IMAGING_MODALITIES, PARAM_DEFS } from '../../shared/labParams.js';
 import { AI_PROVIDERS, AI_PROVIDER_LIST } from '../../shared/providers.js';
 import { escapeHtml } from '../dom.js';
 import {
@@ -200,7 +200,7 @@ function renderPreviewAttachmentModal(): string {
           <button type="button" data-action="close-modal" class="rounded-lg border px-3 py-1 text-xs font-semibold cursor-pointer" style="border-color: var(--card-border);">Fermer</button>
         </div>
         <div class="rounded-xl border p-3 flex items-center justify-center max-h-[75vh] overflow-auto" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
-          ${att.mime.startsWith('image/') && att.dataUrl ? `<img src="${att.dataUrl}" alt="${escapeHtml(att.name)}" class="max-w-full max-h-[68vh] rounded-lg" />` : `<div class="p-8 text-center text-xs"><div class="font-bold text-sm">Document PDF joint</div><div>${escapeHtml(att.name)}</div></div>`}
+          ${att.mime.startsWith('image/') && att.dataUrl ? `<img src="${escapeHtml(att.dataUrl)}" alt="${escapeHtml(att.name)}" class="max-w-full max-h-[68vh] rounded-lg" />` : `<div class="p-8 text-center text-xs"><div class="font-bold text-sm">Document PDF joint</div><div>${escapeHtml(att.name)}</div></div>`}
         </div>
       </div>
     </div>
@@ -285,7 +285,7 @@ function renderNewImagingModal(): string {
     submitLabel: 'Enregistrer',
     bodyHtml: `
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-        <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Modalité *</label><select id="mimg-mod" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);"><option>TDM / Scanner</option><option>Radiographie</option><option>Échographie / ETT</option><option>IRM</option></select></div>
+        <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Modalité *</label><select id="mimg-mod" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);">${IMAGING_MODALITIES.filter((m) => m !== 'Toutes').map((m) => `<option>${escapeHtml(m)}</option>`).join('')}</select></div>
         <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Date &amp; heure</label><input id="mimg-date" type="text" placeholder="Ex. : Aujourd’hui 16h15" class="w-full rounded-lg border px-2.5 py-2 tabular-nums" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
         <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Médecin / Radiologue</label><input id="mimg-author" type="text" value="Dr Berrada (Radiologie)" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
       </div>

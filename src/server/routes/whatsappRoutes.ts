@@ -1,12 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Response } from 'express';
 import { formatLabValue, getValueFlag, PARAM_MAP } from '../../shared/labParams.js';
-import type { PatientRecord, ServiceDef, SexCode, UserAccount, WhatsAppQueueItem } from '../../shared/types.js';
+import type {
+  PatientRecord,
+  ServiceDef,
+  SexCode,
+  UserAccount,
+  WhatsAppQueueItem,
+  WhatsAppRejectResponse,
+  WhatsAppSimulateResponse,
+  WhatsAppState,
+  WhatsAppValidateResponse
+} from '../../shared/types.js';
 import {
   asRecord,
   formatCurrentTimestamp,
+  normalizeText,
   parseNumericLabMap,
+  readBodyRecordOr400,
   requireAuth,
+  resolveAge,
   withAuth,
   type AuthenticatedRequest
 } from '../http.js';
@@ -37,33 +50,27 @@ function findCriticalAlertFromValues(valuesObj: Record<string, number>): string 
   return null;
 }
 
-function resolveAge(raw: unknown, fallback: number): number {
-  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
-}
-
-function createPatientFromWhatsAppItem(
+function buildPatientFromWhatsAppItem(
   store: VenusStore,
   item: WhatsAppQueueItem,
   body: Record<string, unknown>,
   authorName: string,
   valuesObj: Record<string, number>
 ): { service: ServiceDef; patient: PatientRecord } | { error: string } {
-  const last = String(body.newLastName ?? item.newLastName).trim().toUpperCase();
-  const first = String(body.newFirstName ?? item.newFirstName).trim();
+  const last = normalizeText(body.newLastName ?? item.newLastName).toUpperCase();
+  const first = normalizeText(body.newFirstName ?? item.newFirstName);
   if (!last || !first) {
     return { error: 'Veuillez renseigner le nom et le prénom du nouveau malade.' };
   }
-  const srv = store.findServiceById(String(body.newServiceId ?? item.newServiceId));
+  const srv = store.findServiceById(normalizeText(body.newServiceId ?? item.newServiceId));
   if (!srv) {
     return { error: 'Service cible introuvable.' };
   }
 
   const chosenSex: SexCode = (body.newSex ?? item.newSex) === 'F' ? 'F' : 'H';
   const critAlert = findCriticalAlertFromValues(valuesObj);
-  const bed = String(body.newBed ?? item.newBed ?? '').trim() || (srv.rooms[0] ?? 'Salle 1');
-  const dx = String(body.newDx ?? item.newDx).trim() || 'Admission via bilan WhatsApp';
+  const bed = normalizeText(body.newBed ?? item.newBed, srv.rooms[0] ?? 'Salle 1');
+  const dx = normalizeText(body.newDx ?? item.newDx, 'Admission via bilan WhatsApp');
 
   const patient: PatientRecord = {
     id: `pat-${randomUUID().slice(0, 8)}`,
@@ -91,7 +98,7 @@ function createPatientFromWhatsAppItem(
 }
 
 function handleGetWhatsApp(store: VenusStore, res: Response): void {
-  res.json(store.getWhatsAppState());
+  res.json(store.getWhatsAppState() satisfies WhatsAppState);
 }
 
 function handlePairWhatsApp(store: VenusStore, res: Response): void {
@@ -99,30 +106,24 @@ function handlePairWhatsApp(store: VenusStore, res: Response): void {
   wa.connected = true;
   wa.waStep = 'select_chats';
   store.save();
-  res.json(wa);
+  res.json(wa satisfies WhatsAppState);
 }
 
 function handleUpdateDiscussions(store: VenusStore, req: AuthenticatedRequest, res: Response): void {
-  const body = asRecord(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
-  }
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
   const selectedIds = new Set(Array.isArray(body.selectedIds) ? body.selectedIds.map(String) : []);
   const wa = store.getWhatsAppState();
   for (const d of wa.discussions) {
     d.checked = selectedIds.has(d.id);
   }
   store.save();
-  res.json(wa);
+  res.json(wa satisfies WhatsAppState);
 }
 
 function handleConfirmWhatsApp(store: VenusStore, req: AuthenticatedRequest, res: Response): void {
-  const body = asRecord(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
-  }
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
   const wa = store.getWhatsAppState();
   if (Array.isArray(body.selectedIds)) {
     const selected = new Set(body.selectedIds.map(String));
@@ -180,15 +181,12 @@ function handleSimulateWhatsApp(store: VenusStore, res: Response): void {
   };
   wa.queue.unshift(item);
   store.save();
-  res.status(201).json({ item, whatsapp: wa });
+  res.status(201).json({ item, whatsapp: wa } satisfies WhatsAppSimulateResponse);
 }
 
 function handleValidateQueueItem(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
-  const body = asRecord(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
-  }
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
 
   const queueId = String(req.params.id ?? '');
   const wa = store.getWhatsAppState();
@@ -199,17 +197,21 @@ function handleValidateQueueItem(store: VenusStore, req: AuthenticatedRequest, r
   }
 
   const valuesObj = parseWhatsAppValues(Array.isArray(body.values) ? body.values : item.values);
+  if (Object.keys(valuesObj).length === 0) {
+    res.status(400).json({ error: 'Le bilan doit contenir au moins une valeur biologique numérique valide.' });
+    return;
+  }
   const createNewMode = typeof body.createNewMode === 'boolean' ? body.createNewMode : item.createNewMode;
   let targetServiceId = '';
   let targetPatient: PatientRecord;
 
   if (createNewMode) {
-    const created = createPatientFromWhatsAppItem(store, item, body, user.name, valuesObj);
+    const created = buildPatientFromWhatsAppItem(store, item, body, user.name, valuesObj);
     if ('error' in created) {
       res.status(400).json({ error: created.error });
       return;
     }
-    created.service.patients.unshift(created.patient);
+    store.admitPatient(created.service, created.patient);
     targetServiceId = created.service.id;
     targetPatient = created.patient;
   } else {
@@ -223,11 +225,16 @@ function handleValidateQueueItem(store: VenusStore, req: AuthenticatedRequest, r
     targetPatient.labs.push({ id: `lab-${randomUUID().slice(0, 8)}`, label: item.sampledLabel, source: 'WhatsApp', values: valuesObj });
     targetPatient.time = 'À l’instant';
     targetPatient.updateNote = `Nouveau bilan ${item.fileType} validé depuis WhatsApp.`;
+    const critAlert = findCriticalAlertFromValues(valuesObj);
+    if (critAlert) {
+      targetPatient.alert = critAlert;
+      targetPatient.status = 'critique';
+    }
   }
 
   wa.queue = wa.queue.filter((q) => q.id !== queueId);
   store.save();
-  res.json({ serviceId: targetServiceId, patient: targetPatient, whatsapp: wa });
+  res.json({ serviceId: targetServiceId, patient: targetPatient, whatsapp: wa } satisfies WhatsAppValidateResponse);
 }
 
 function handleDeleteQueueItem(store: VenusStore, req: AuthenticatedRequest, res: Response): void {
@@ -240,22 +247,22 @@ function handleDeleteQueueItem(store: VenusStore, req: AuthenticatedRequest, res
   }
   wa.queue = wa.queue.filter((q) => q.id !== queueId);
   store.save();
-  res.json({ whatsapp: wa });
+  res.json({ whatsapp: wa } satisfies WhatsAppRejectResponse);
 }
 
 export function createWhatsAppRouter(store: VenusStore): Router {
   const router = Router();
   const auth = requireAuth(store);
 
-  router.get('/', auth, (_req, res) => handleGetWhatsApp(store, res));
-  router.post('/pair', auth, (_req, res) => handlePairWhatsApp(store, res));
-  router.put('/discussions', auth, (req, res) => handleUpdateDiscussions(store, req, res));
-  router.post('/confirm', auth, (req, res) => handleConfirmWhatsApp(store, req, res));
-  router.post('/edit-chats', auth, (_req, res) => handleEditChats(store, res));
-  router.post('/disconnect', auth, (_req, res) => handleDisconnectWhatsApp(store, res));
-  router.post('/simulate', auth, (_req, res) => handleSimulateWhatsApp(store, res));
+  router.get('/', auth, withAuth((_req, res) => handleGetWhatsApp(store, res)));
+  router.post('/pair', auth, withAuth((_req, res) => handlePairWhatsApp(store, res)));
+  router.put('/discussions', auth, withAuth((req, res) => handleUpdateDiscussions(store, req, res)));
+  router.post('/confirm', auth, withAuth((req, res) => handleConfirmWhatsApp(store, req, res)));
+  router.post('/edit-chats', auth, withAuth((_req, res) => handleEditChats(store, res)));
+  router.post('/disconnect', auth, withAuth((_req, res) => handleDisconnectWhatsApp(store, res)));
+  router.post('/simulate', auth, withAuth((_req, res) => handleSimulateWhatsApp(store, res)));
   router.post('/queue/:id/validate', auth, withAuth((req, res, user) => handleValidateQueueItem(store, req, res, user)));
-  router.delete('/queue/:id', auth, (req, res) => handleDeleteQueueItem(store, req, res));
+  router.delete('/queue/:id', auth, withAuth((req, res) => handleDeleteQueueItem(store, req, res)));
 
   return router;
 }

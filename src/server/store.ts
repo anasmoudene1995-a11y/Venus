@@ -14,7 +14,8 @@ import type {
   ServiceDef,
   StaffAiConfig,
   StaffChatMessage,
-  UserAccount
+  UserAccount,
+  WhatsAppState
 } from '../shared/types.js';
 import { decryptSecret, encryptSecret, ensureMasterKey, maskApiKey } from './crypto.js';
 import { createInitialDatabase, type VenusDatabase } from './seed.js';
@@ -43,6 +44,23 @@ export function prependClinicalUpdate(patient: PatientRecord, entry: ClinicalUpd
   patient.updateNote = summaryOverride ?? entry.note;
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function normalizeWhatsAppState(raw: unknown, fallback: WhatsAppState): WhatsAppState {
+  if (!isPlainRecord(raw) || !Array.isArray(raw.discussions) || !Array.isArray(raw.queue)) {
+    return fallback;
+  }
+  const waStep = raw.waStep === 'select_chats' || raw.waStep === 'ready' ? raw.waStep : 'qr';
+  return {
+    connected: typeof raw.connected === 'boolean' ? raw.connected : fallback.connected,
+    waStep,
+    discussions: raw.discussions,
+    queue: raw.queue
+  };
+}
+
 export class VenusStore {
   private readonly dbPath: string;
   private readonly masterKey: Buffer;
@@ -67,19 +85,20 @@ export class VenusStore {
 
   private normalizeLoadedDb(parsed: Partial<VenusDatabase>): VenusDatabase {
     const seed = createInitialDatabase(this.defaultPrompt);
-    const wa = parsed.whatsapp;
     return {
       users: Array.isArray(parsed.users) ? parsed.users : seed.users,
-      rememberedUserId: parsed.rememberedUserId ?? null,
+      rememberedUserId: typeof parsed.rememberedUserId === 'string' ? parsed.rememberedUserId : null,
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       services: Array.isArray(parsed.services) ? parsed.services : seed.services,
       archivedPatients: Array.isArray(parsed.archivedPatients) ? parsed.archivedPatients : [],
       customAlerts: Array.isArray(parsed.customAlerts) ? parsed.customAlerts : [],
       dismissedAlerts: Array.isArray(parsed.dismissedAlerts) ? parsed.dismissedAlerts : [],
-      whatsapp: wa && Array.isArray(wa.discussions) && Array.isArray(wa.queue) ? wa : seed.whatsapp,
-      staffAiByUser: parsed.staffAiByUser && typeof parsed.staffAiByUser === 'object' ? parsed.staffAiByUser : {},
-      staffPromptsByUser: parsed.staffPromptsByUser && typeof parsed.staffPromptsByUser === 'object' ? parsed.staffPromptsByUser : seed.staffPromptsByUser,
-      staffChatsByUser: parsed.staffChatsByUser && typeof parsed.staffChatsByUser === 'object' ? parsed.staffChatsByUser : {}
+      whatsapp: normalizeWhatsAppState(parsed.whatsapp, seed.whatsapp),
+      staffAiByUser: isPlainRecord(parsed.staffAiByUser) ? (parsed.staffAiByUser as VenusDatabase['staffAiByUser']) : {},
+      staffPromptsByUser: isPlainRecord(parsed.staffPromptsByUser)
+        ? (parsed.staffPromptsByUser as VenusDatabase['staffPromptsByUser'])
+        : seed.staffPromptsByUser,
+      staffChatsByUser: isPlainRecord(parsed.staffChatsByUser) ? (parsed.staffChatsByUser as VenusDatabase['staffChatsByUser']) : {}
     };
   }
 
@@ -145,13 +164,6 @@ export class VenusStore {
     this.save();
   }
 
-  public addOrUpdateUser(user: UserAccount): void {
-    const idx = this.db.users.findIndex((u) => u.id === user.id || u.username.toLowerCase() === user.username.toLowerCase());
-    if (idx >= 0) this.db.users[idx] = user;
-    else this.db.users.push(user);
-    this.save();
-  }
-
   public getRememberedUser(): UserAccount | null {
     if (!this.db.rememberedUserId) return null;
     return this.findUserById(this.db.rememberedUserId);
@@ -173,7 +185,7 @@ export class VenusStore {
     return session;
   }
 
-  public getSessionUser(sessionId: string | undefined): UserAccount | null {
+  public resolveActiveSessionUser(sessionId: string | undefined): UserAccount | null {
     if (!sessionId) return null;
     const sess = this.db.sessions.find((s) => s.id === sessionId);
     if (!sess) return null;
@@ -266,7 +278,7 @@ export class VenusStore {
     return this.db.archivedPatients;
   }
 
-  public getWhatsAppState() {
+  public getWhatsAppState(): WhatsAppState {
     return this.db.whatsapp;
   }
 

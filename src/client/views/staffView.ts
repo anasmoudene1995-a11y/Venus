@@ -158,7 +158,7 @@ function renderAttachmentChip(att: AttachmentItem): string {
   return att.kind === 'PDF'
     ? '<span class="rounded px-1 py-0.5 text-[10px] font-bold bg-red-600 text-white">PDF</span>'
     : att.dataUrl
-      ? `<img src="${att.dataUrl}" alt="${escapeHtml(att.name)}" class="w-4 h-4 rounded object-cover" />`
+      ? `<img src="${escapeHtml(att.dataUrl)}" alt="${escapeHtml(att.name)}" class="w-4 h-4 rounded object-cover" />`
       : '<span class="rounded px-1 py-0.5 text-[10px] font-bold bg-emerald-700 text-white">IMG</span>';
 }
 

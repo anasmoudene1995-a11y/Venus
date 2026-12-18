@@ -1,16 +1,18 @@
 import { api, setUnauthorizedHandler } from './api.js';
-import { authActions, handleLoginSubmit, handleRegisterSubmit } from './controllers/authController.js';
+import { authActions, authChangeHandlers, handleLoginSubmit, handleRegisterSubmit } from './controllers/authController.js';
 import {
   handleDischargeSubmit,
+  handleEditorInput,
   handleJournalComposerSubmit,
   handleNewAlertSubmit,
   handleNewImagingSubmit,
   handleNewLabSubmit,
   handleNewPatientSubmit,
   handleRoomServiceSelectChange,
+  handleSearchInput,
   handleTransferSubmit,
-  handleUpdateFilesSelected,
-  patientActions
+  patientActions,
+  patientChangeHandlers
 } from './controllers/patientController.js';
 import {
   handleUnauthorizedSession,
@@ -20,21 +22,18 @@ import {
   showToast
 } from './controllers/renderController.js';
 import {
-  handleModalProviderChange,
   handleModalStaffPromptSubmit,
-  handleStaffFilesSelected,
   handleStaffSetupSubmit,
-  openStaffView,
   sendStaffMessage,
-  staffActions
+  staffActions,
+  staffChangeHandlers
 } from './controllers/staffController.js';
 import {
   handleWhatsAppDiscussionToggle,
-  handleWhatsAppMatchChange,
-  handleWhatsAppServiceChange,
-  whatsappActions
+  whatsappActions,
+  whatsappChangeHandlers
 } from './controllers/whatsappController.js';
-import { execRichCommand, handleRichToolbarMouseDown, saveEditorSelection } from './richEditor.js';
+import { handleRichToolbarMouseDown, saveEditorSelection } from './richEditor.js';
 import { clientState, type ActionHandler } from './state.js';
 
 export const ACTION_HANDLERS: Record<string, ActionHandler> = {
@@ -60,35 +59,10 @@ const FORM_HANDLERS: Record<string, () => Promise<void>> = {
 };
 
 const CHANGE_HANDLERS: Record<string, (target: HTMLElement) => Promise<void> | void> = {
-  'rich-font-select': (el) => {
-    const val = (el as HTMLSelectElement).value;
-    if (val) execRichCommand('fontName', val);
-  },
-  'rich-size-select': (el) => execRichCommand('fontSize', (el as HTMLSelectElement).value),
-  'rich-color-picker': (el) => execRichCommand('foreColor', (el as HTMLInputElement).value),
-  'note-author-select': (el) => {
-    clientState.clinical.selectedNoteAuthor = (el as HTMLSelectElement).value;
-    clientState.clinical.noteAuthorError = '';
-  },
-  'only-abnormal-chk': (el) => {
-    clientState.clinical.onlyAbnormal = (el as HTMLInputElement).checked;
-    renderApp();
-  },
-  'login-remember': (el) => {
-    clientState.auth.loginRemember = (el as HTMLInputElement).checked;
-  },
-  'setup-model-select': (el) => {
-    document.getElementById('setup-custom-wrap')?.classList.toggle('hidden', (el as HTMLSelectElement).value !== '__other__');
-  },
-  'modal-provider-select': (el) => handleModalProviderChange(el as HTMLSelectElement),
-  'modal-model-select': (el) => {
-    document.getElementById('modal-custom-model-wrap')?.classList.toggle('hidden', (el as HTMLSelectElement).value !== '__other__');
-  },
-  'staff-patient-select': (el) => openStaffView((el as HTMLSelectElement).value),
-  'wa-patient-match': (el) => handleWhatsAppMatchChange(el as HTMLSelectElement),
-  'wa-new-srv': (el) => handleWhatsAppServiceChange(el as HTMLSelectElement),
-  'upd-file-input': (el) => handleUpdateFilesSelected(el as HTMLInputElement),
-  'staff-file-input': (el) => handleStaffFilesSelected(el as HTMLInputElement)
+  ...authChangeHandlers,
+  ...patientChangeHandlers,
+  ...staffChangeHandlers,
+  ...whatsappChangeHandlers
 };
 
 export async function bootstrap(): Promise<void> {
@@ -103,20 +77,28 @@ export async function bootstrap(): Promise<void> {
       await refreshWorkspace();
     }
   } catch (err) {
-    clientState.auth.loginNotice = err instanceof Error ? err.message : 'Erreur de connexion au serveur VENUS.';
+    const msg = err instanceof Error ? err.message : 'Erreur de connexion au serveur VENUS.';
+    if (clientState.auth.authenticated) {
+      showToast(msg);
+      return;
+    }
+    clientState.auth.loginNotice = msg;
   }
   renderApp();
 }
 
 function handleMouseDown(event: Event): void {
-  const richBtn = (event.target as HTMLElement).closest<HTMLElement>('[data-rich-cmd]');
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const richBtn = target.closest<HTMLElement>('[data-rich-cmd]');
   if (!richBtn) return;
   event.preventDefault();
   handleRichToolbarMouseDown(richBtn);
 }
 
 function handleClick(event: Event): void {
-  const target = event.target as HTMLElement;
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
   if (target.dataset.action === 'backdrop-close') {
     clientState.ui.modal = null;
     renderModalRoot();
@@ -134,29 +116,26 @@ function handleClick(event: Event): void {
 }
 
 function handleInput(event: Event): void {
-  const target = event.target as HTMLElement;
-  if (target.id === 'search-input') {
-    const q = (target as HTMLInputElement).value.trim().toLowerCase();
-    clientState.nav.searchQuery = q;
-    clientState.nav.view = q ? 'search' : 'home';
-    renderApp();
-    const el = document.getElementById('search-input') as HTMLInputElement | null;
-    el?.focus();
-    el?.setSelectionRange(el.value.length, el.value.length);
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (target.id === 'search-input' && target instanceof HTMLInputElement) {
+    handleSearchInput(target);
   } else if (target.id === 'new-update-editor') {
-    clientState.clinical.draftNoteHtml = target.innerHTML;
-    saveEditorSelection();
+    handleEditorInput(target);
   }
 }
 
 function handleChange(event: Event): void {
-  const target = event.target as HTMLElement;
-  if (target.classList.contains('room-srv-select')) {
-    handleRoomServiceSelectChange(target as HTMLSelectElement);
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (target.classList.contains('room-srv-select') && target instanceof HTMLSelectElement) {
+    handleRoomServiceSelectChange(target);
     return;
   }
   if (target.classList.contains('wa-discussion-chk')) {
-    void handleWhatsAppDiscussionToggle(target);
+    handleWhatsAppDiscussionToggle(target).catch((err) => {
+      showToast(err instanceof Error ? err.message : 'Impossible de mettre à jour la discussion WhatsApp.');
+    });
     return;
   }
   const handler = CHANGE_HANDLERS[target.id];
@@ -167,7 +146,8 @@ function handleChange(event: Event): void {
 }
 
 function handleSubmit(event: Event): void {
-  const form = event.target as HTMLFormElement;
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement)) return;
   event.preventDefault();
   const handler = FORM_HANDLERS[form.id];
   if (!handler) return;
@@ -183,7 +163,9 @@ function handleSubmit(event: Event): void {
 }
 
 function handleSelectionEvent(event: Event): void {
-  if ((event.target as HTMLElement).id === 'new-update-editor') saveEditorSelection();
+  if (event.target instanceof HTMLElement && event.target.id === 'new-update-editor') {
+    saveEditorSelection();
+  }
 }
 
 export function registerDomListeners(doc: Document): void {
@@ -196,7 +178,11 @@ export function registerDomListeners(doc: Document): void {
   doc.addEventListener('submit', handleSubmit);
 }
 
-if (typeof document !== 'undefined') {
+export function initClientApp(): void {
   registerDomListeners(document);
   void bootstrap();
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  initClientApp();
 }

@@ -300,10 +300,19 @@ export interface ValidateWhatsAppPayload {
   values?: Array<{ code: string; value: string }>;
 }
 
-export interface WhatsAppQueueMutationResponse {
-  serviceId?: string;
-  patient?: PatientRecord;
+export interface WhatsAppValidateResponse {
+  serviceId: string;
+  patient: PatientRecord;
   whatsapp: WhatsAppState;
+}
+
+export interface WhatsAppRejectResponse {
+  whatsapp: WhatsAppState;
+}
+
+export interface DischargePatientResponse {
+  archived: ArchivedPatient;
+  serviceId: string;
 }
 
 export interface WhatsAppSimulateResponse {

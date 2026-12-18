@@ -153,6 +153,95 @@ test('VENUS API: auth, per-user encrypted AI key, doctor note ownership, and per
     assert.equal(wsAnas.data.staffConfig.configured, true);
     assert.equal(wsAnas.data.staffConfig.provider, 'gemini');
     assert.equal(wsAnas.data.staffConfig.model, 'gemini-2.5-pro');
+
+    // 7. Malformed JSON returns structured 400, login 401/remember=false, lock, status, impersonation guard, update sync, alert 404, WhatsApp guards, and AI 502
+    const malformedRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"bad-json":'
+    });
+    assert.equal(malformedRes.status, 400);
+
+    const badLogin = await c.req<{ error: string }>('POST', '/api/auth/login', {
+      identifier: 'Dr MOUDENE Anas',
+      password: 'wrong',
+      remember: false
+    });
+    assert.equal(badLogin.status, 401);
+
+    await c.req('POST', '/api/auth/login', {
+      identifier: 'Dr MOUDENE Anas',
+      password: 'venus2026',
+      remember: false
+    });
+    const unrememberedState = await c.req<{ rememberedAccount: unknown }>('GET', '/api/auth/state');
+    assert.equal(unrememberedState.data.rememberedAccount, null);
+
+    await c.req('POST', '/api/auth/lock', {});
+    const afterLock = await c.req('GET', '/api/workspace');
+    assert.equal(afterLock.status, 401);
+
+    await c.req('POST', '/api/auth/login', {
+      identifier: 'Dr MOUDENE Anas',
+      password: 'venus2026',
+      remember: true
+    });
+    const statusRes = await c.req<{ patient: { status: string } }>('PATCH', '/api/patients/r1/status', { status: 'vigilance' });
+    assert.equal(statusRes.status, 200);
+    assert.equal(statusRes.data.patient.status, 'vigilance');
+
+    const impersonateRes = await c.req<{ error: string }>('POST', '/api/patients/r1/updates', {
+      author: 'Dr TEST Confrere',
+      note: 'Usurpation'
+    });
+    assert.equal(impersonateRes.status, 403);
+
+    const u1 = await c.req<{ entry: { id: string } }>('POST', '/api/patients/r1/updates', {
+      author: 'Dr MOUDENE Anas',
+      note: 'Note initiale'
+    });
+    assert.equal(u1.status, 201);
+    const editRes = await c.req<{ entry: { id: string; note: string; author: string } }>(
+      'PATCH',
+      `/api/patients/r1/updates/${u1.data.entry.id}`,
+      { note: 'Note modifiée' }
+    );
+    assert.equal(editRes.status, 200);
+    assert.equal(editRes.data.entry.author, 'Dr MOUDENE Anas');
+    const delSynced = await c.req<{ ok: boolean }>('DELETE', `/api/patients/r1/updates/${u1.data.entry.id}`);
+    assert.equal(delSynced.status, 200);
+
+    const missingPatientAlert = await c.req('POST', '/api/alerts', {
+      patientId: 'does-not-exist',
+      severity: 'critique',
+      message: 'Alerte orpheline'
+    });
+    assert.equal(missingPatientAlert.status, 404);
+
+    const sim = await c.req<{ item: { id: string } }>('POST', '/api/whatsapp/simulate', {});
+    const emptyWa = await c.req('POST', `/api/whatsapp/queue/${sim.data.item.id}/validate`, { values: [] });
+    assert.equal(emptyWa.status, 400);
+    const critExistingWa = await c.req<{ patient: { status: string; alert: string | null } }>(
+      'POST',
+      `/api/whatsapp/queue/${sim.data.item.id}/validate`,
+      { matchedPatientId: 'r1', values: [{ code: 'k', value: '6.8' }] }
+    );
+    assert.equal(critExistingWa.status, 200);
+    assert.equal(critExistingWa.data.patient.status, 'critique');
+    assert.equal(Boolean(critExistingWa.data.patient.alert?.includes('6,8')), true);
+
+    await c.req('PUT', '/api/staff/config', {
+      provider: 'custom',
+      model: 'test-model',
+      baseUrl: 'http://127.0.0.1:9/v1',
+      apiKey: 'real-key',
+      anonymize: true
+    });
+    const chatFail = await c.req<{ error: string; messages: unknown[] }>('POST', '/api/staff/chat/r1', {
+      message: 'Question test'
+    });
+    assert.equal(chatFail.status, 502);
+    assert.equal(Array.isArray(chatFail.data.messages), true);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     fs.rmSync(tmpDir, { recursive: true, force: true });

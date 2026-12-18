@@ -1,17 +1,15 @@
 import { api } from '../api.js';
-import { clientState, type ActionHandler } from '../state.js';
+import { readFieldChecked, readFieldValue } from '../dom.js';
+import { clientState, resetClientState, type ActionHandler } from '../state.js';
 import { refreshWorkspace, renderApp, showToast } from './renderController.js';
 
 async function handleLockOrLogout(isLock: boolean): Promise<void> {
   if (isLock) await api.lockSession();
   else await api.logoutSession();
   const authRes = await api.getAuthState();
-  clientState.auth.authenticated = false;
-  clientState.auth.currentUser = null;
+  resetClientState();
   clientState.auth.rememberedAccount = authRes.rememberedAccount;
   clientState.auth.authMode = authRes.rememberedAccount ? 'quick' : 'login';
-  clientState.staff.chats = {};
-  clientState.ui.modal = null;
   renderApp();
 }
 
@@ -44,10 +42,18 @@ export const authActions: Record<string, ActionHandler> = {
   logout: () => handleLockOrLogout(false)
 };
 
+export const authChangeHandlers: Record<string, (target: HTMLElement) => Promise<void> | void> = {
+  'login-remember': (el) => {
+    if ('checked' in el && typeof el.checked === 'boolean') {
+      clientState.auth.loginRemember = el.checked;
+    }
+  }
+};
+
 export async function handleLoginSubmit(): Promise<void> {
-  const identifier = (document.getElementById('login-user') as HTMLInputElement).value.trim();
-  const password = (document.getElementById('login-pwd') as HTMLInputElement).value;
-  const remember = (document.getElementById('login-remember') as HTMLInputElement).checked;
+  const identifier = readFieldValue('login-user').trim();
+  const password = readFieldValue('login-pwd');
+  const remember = readFieldChecked('login-remember', clientState.auth.loginRemember);
   await api.login(identifier, password, remember);
   await refreshWorkspace();
   clientState.auth.loginNotice = '';
@@ -56,11 +62,11 @@ export async function handleLoginSubmit(): Promise<void> {
 }
 
 export async function handleRegisterSubmit(): Promise<void> {
-  const name = (document.getElementById('reg-name') as HTMLInputElement).value.trim();
-  const role = (document.getElementById('reg-role') as HTMLInputElement).value.trim();
-  const username = (document.getElementById('reg-user') as HTMLInputElement).value.trim();
-  const pwd = (document.getElementById('reg-pwd') as HTMLInputElement).value;
-  const confirmPwd = (document.getElementById('reg-pwd-confirm') as HTMLInputElement).value;
+  const name = readFieldValue('reg-name').trim();
+  const role = readFieldValue('reg-role').trim();
+  const username = readFieldValue('reg-user').trim();
+  const pwd = readFieldValue('reg-pwd');
+  const confirmPwd = readFieldValue('reg-pwd-confirm');
 
   if (pwd !== confirmPwd) {
     clientState.auth.loginNotice = 'Les deux mots de passe ne correspondent pas.';

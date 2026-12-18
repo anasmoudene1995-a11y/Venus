@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { hashPassword, verifyPassword } from '../crypto.js';
 import {
-  asRecord,
   clearSessionCookie,
   parseCookies,
+  readBodyRecordOr400,
   SESSION_COOKIE_NAME,
   setSessionCookie
 } from '../http.js';
@@ -12,7 +12,7 @@ import type { VenusStore } from '../store.js';
 
 function handleGetAuthState(store: VenusStore, req: Request, res: Response): void {
   const cookies = parseCookies(req.headers.cookie);
-  const user = store.getSessionUser(cookies[SESSION_COOKIE_NAME]);
+  const user = store.resolveActiveSessionUser(cookies[SESSION_COOKIE_NAME]);
   const remembered = store.getRememberedUser();
   res.json({
     authenticated: Boolean(user),
@@ -34,11 +34,8 @@ function handleQuickLogin(store: VenusStore, _req: Request, res: Response): void
 }
 
 function handleLogin(store: VenusStore, req: Request, res: Response): void {
-  const body = asRecord(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
-  }
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
   const identifier = String(body.identifier ?? '').trim();
   const password = String(body.password ?? '');
   const remember = body.remember !== false;
@@ -70,11 +67,8 @@ function parseRegisterPayload(rawBody: Record<string, unknown>) {
 }
 
 function handleRegister(store: VenusStore, req: Request, res: Response): void {
-  const body = asRecord(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
-  }
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
   const input = parseRegisterPayload(body);
   if (!input.name || !input.username || !input.password) {
     res.status(400).json({ error: 'Veuillez remplir le nom complet, l’identifiant et le mot de passe.' });

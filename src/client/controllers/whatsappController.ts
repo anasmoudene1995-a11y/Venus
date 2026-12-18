@@ -67,6 +67,7 @@ export const whatsappActions: Record<string, ActionHandler> = {
     const res = await api.simulateWhatsApp();
     clientState.whatsapp.data = res.whatsapp;
     clientState.whatsapp.selectedQueueId = res.item.id;
+    await refreshWorkspace();
     showToast('Nouveau bilan reçu depuis WhatsApp.');
   },
   'wa-select-queue': (target) => {
@@ -85,6 +86,7 @@ export const whatsappActions: Record<string, ActionHandler> = {
     const res = await api.rejectWhatsAppItem(qId);
     clientState.whatsapp.data = res.whatsapp;
     clientState.whatsapp.selectedQueueId = res.whatsapp.queue[0]?.id ?? null;
+    await refreshWorkspace();
     showToast('Message retiré de la file.');
   },
   'wa-validate': async (target) => {
@@ -107,10 +109,8 @@ export const whatsappActions: Record<string, ActionHandler> = {
     });
 
     await refreshWorkspace();
-    const actionLink = res.serviceId && res.patient
-      ? `<button type="button" data-action="select-patient" data-service-id="${escapeHtml(res.serviceId)}" data-patient-id="${escapeHtml(res.patient.id)}" data-tab="labs" class="ml-2 underline font-bold cursor-pointer">Ouvrir sa fiche →</button>`
-      : '';
-    showToast(`Bilan enregistré dans le dossier de ${res.patient?.name ?? 'malade'}.`, actionLink);
+    const actionLink = `<button type="button" data-action="select-patient" data-service-id="${escapeHtml(res.serviceId)}" data-patient-id="${escapeHtml(res.patient.id)}" data-tab="labs" class="ml-2 underline font-bold cursor-pointer">Ouvrir sa fiche →</button>`;
+    showToast(`Bilan enregistré dans le dossier de ${res.patient.name}.`, actionLink);
   }
 };
 
@@ -118,11 +118,23 @@ export async function handleWhatsAppDiscussionToggle(target: HTMLElement): Promi
   const dId = target.dataset.discussionId;
   const checked = (target as HTMLInputElement).checked;
   const disc = clientState.whatsapp.data.discussions.find((d) => d.id === dId);
+  const previousChecked = disc?.checked;
   if (disc) disc.checked = checked;
   const selectedIds = clientState.whatsapp.data.discussions.filter((d) => d.checked).map((d) => d.id);
-  clientState.whatsapp.data = await api.saveWhatsAppDiscussions(selectedIds);
-  renderApp();
+  try {
+    clientState.whatsapp.data = await api.saveWhatsAppDiscussions(selectedIds);
+    renderApp();
+  } catch (err) {
+    if (disc && previousChecked !== undefined) disc.checked = previousChecked;
+    renderApp();
+    throw err;
+  }
 }
+
+export const whatsappChangeHandlers: Record<string, (target: HTMLElement) => Promise<void> | void> = {
+  'wa-patient-match': (el) => handleWhatsAppMatchChange(el as HTMLSelectElement),
+  'wa-new-srv': (el) => handleWhatsAppServiceChange(el as HTMLSelectElement)
+};
 
 export function handleWhatsAppMatchChange(select: HTMLSelectElement): void {
   const item = getCurrentQueueItem();

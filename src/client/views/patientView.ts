@@ -96,7 +96,7 @@ function renderClinicalUpdateCard(u: ClinicalUpdate): string {
     ? `<div class="pt-1 flex flex-wrap gap-2.5">${u.attachments.map((att) => `
         <button type="button" data-action="preview-update-att" data-update-id="${escapeHtml(u.id)}" data-att-id="${escapeHtml(att.id)}" class="rounded-xl border p-2 flex items-center gap-2.5 text-left cursor-pointer hover:opacity-85" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
           ${att.mime.startsWith('image/') && att.dataUrl
-            ? `<img src="${att.dataUrl}" alt="${escapeHtml(att.name)}" class="w-16 h-10 rounded-lg object-cover border shrink-0" style="border-color: var(--card-border);" />`
+            ? `<img src="${escapeHtml(att.dataUrl)}" alt="${escapeHtml(att.name)}" class="w-16 h-10 rounded-lg object-cover border shrink-0" style="border-color: var(--card-border);" />`
             : '<span class="w-10 h-10 rounded-lg flex items-center justify-center text-[11px] font-bold shrink-0" style="background-color: var(--card-subtle);">PDF</span>'}
           <div class="min-w-0 pr-1">
             <div class="text-xs font-bold truncate max-w-[200px]">${escapeHtml(att.name)}</div>
@@ -168,7 +168,7 @@ function renderClinicalComposer(): string {
         clinical.draftAttachments.length > 0
           ? `<div class="flex flex-wrap items-center gap-2">${clinical.draftAttachments.map((att) => `
               <div class="inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs" style="background-color: var(--card-subtle); border-color: var(--card-border);">
-                ${att.mime.startsWith('image/') && att.dataUrl ? `<img src="${att.dataUrl}" alt="${escapeHtml(att.name)}" class="w-7 h-7 rounded object-cover border" style="border-color: var(--card-border);" />` : '<span class="rounded px-1.5 py-0.5 text-[10px] font-bold bg-stone-300/70">PDF</span>'}
+                ${att.mime.startsWith('image/') && att.dataUrl ? `<img src="${escapeHtml(att.dataUrl)}" alt="${escapeHtml(att.name)}" class="w-7 h-7 rounded object-cover border" style="border-color: var(--card-border);" />` : '<span class="rounded px-1.5 py-0.5 text-[10px] font-bold bg-stone-300/70">PDF</span>'}
                 <div class="min-w-0">
                   <div class="font-semibold truncate max-w-[170px]">${escapeHtml(att.name)}</div>
                   <div class="text-[10px]" style="color: var(--ink-muted);">${escapeHtml(att.kind)}</div>

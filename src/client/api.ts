@@ -6,6 +6,7 @@ import type {
   ClinicalUpdateResponse,
   CreateAlertPayload,
   CreatePatientPayload,
+  DischargePatientResponse,
   ImagingMutationResponse,
   ImagingReportPayload,
   LabMutationResponse,
@@ -18,9 +19,10 @@ import type {
   StaffChatMessage,
   StaffConfigPayload,
   ValidateWhatsAppPayload,
-  WhatsAppQueueMutationResponse,
+  WhatsAppRejectResponse,
   WhatsAppSimulateResponse,
   WhatsAppState,
+  WhatsAppValidateResponse,
   WorkspaceSnapshot
 } from '../shared/types.js';
 
@@ -105,7 +107,7 @@ export const api = {
       body: JSON.stringify({ targetServiceId, targetRoom })
     }),
   dischargePatient: (patientId: string, reason: string, note: string) =>
-    requestJson<{ serviceId: string }>('/api/patients/' + encodeURIComponent(patientId) + '/discharge', {
+    requestJson<DischargePatientResponse>('/api/patients/' + encodeURIComponent(patientId) + '/discharge', {
       method: 'POST',
       body: JSON.stringify({ reason, note })
     }),
@@ -115,7 +117,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload)
     }),
-  editClinicalUpdate: (patientId: string, updateId: string, payload: ClinicalUpdatePayload) =>
+  editClinicalUpdate: (patientId: string, updateId: string, payload: Omit<ClinicalUpdatePayload, 'author'>) =>
     requestJson<ClinicalUpdateResponse>('/api/patients/' + encodeURIComponent(patientId) + '/updates/' + encodeURIComponent(updateId), {
       method: 'PATCH',
       body: JSON.stringify(payload)
@@ -158,12 +160,12 @@ export const api = {
   disconnectWhatsApp: () => requestJson<WhatsAppState>('/api/whatsapp/disconnect', { method: 'POST', body: '{}' }),
   simulateWhatsApp: () => requestJson<WhatsAppSimulateResponse>('/api/whatsapp/simulate', { method: 'POST', body: '{}' }),
   validateWhatsAppItem: (queueId: string, payload: ValidateWhatsAppPayload) =>
-    requestJson<WhatsAppQueueMutationResponse>(
+    requestJson<WhatsAppValidateResponse>(
       '/api/whatsapp/queue/' + encodeURIComponent(queueId) + '/validate',
       { method: 'POST', body: JSON.stringify(payload) }
     ),
   rejectWhatsAppItem: (queueId: string) =>
-    requestJson<WhatsAppQueueMutationResponse>('/api/whatsapp/queue/' + encodeURIComponent(queueId), { method: 'DELETE' }),
+    requestJson<WhatsAppRejectResponse>('/api/whatsapp/queue/' + encodeURIComponent(queueId), { method: 'DELETE' }),
 
   getStaffConfig: () =>
     requestJson<{ config: SafeStaffAiConfig; defaultPrompt: string }>('/api/staff/config'),

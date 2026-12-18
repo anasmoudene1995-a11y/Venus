@@ -2,13 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ApiError, api, setUnauthorizedHandler } from '../src/client/api';
 import { authActions } from '../src/client/controllers/authController';
-import { patientActions } from '../src/client/controllers/patientController';
-import { renderApp, renderModalRoot } from '../src/client/controllers/renderController';
-import { staffActions } from '../src/client/controllers/staffController';
+import {
+  handleJournalComposerSubmit,
+  handleNewLabSubmit,
+  handleSearchInput,
+  patientActions
+} from '../src/client/controllers/patientController';
+import { clearToastTimer, renderApp, renderModalRoot } from '../src/client/controllers/renderController';
+import { sendStaffMessage, staffActions } from '../src/client/controllers/staffController';
 import { whatsappActions } from '../src/client/controllers/whatsappController';
+import { mountHtml, sanitizeRichHtml } from '../src/client/dom';
 import { ACTION_HANDLERS } from '../src/client/main';
 import { saveEditorSelection } from '../src/client/richEditor';
 import { clientState, parseModalKind, resetClientState } from '../src/client/state';
+import { createInitialDatabase } from '../src/server/seed';
 
 test('client controllers wire all action handlers cleanly and update state on navigation events', async () => {
   resetClientState();
@@ -70,5 +77,125 @@ test('client api enforces JSON parsing on 200 OK, triggers 401 unauthorized hand
   } finally {
     setUnauthorizedHandler(null);
     globalThis.fetch = origFetch;
+  }
+});
+
+test('client controllers preserve multi-word search, submit journal/labs, sync WhatsApp alerts, and sanitize DOM fragments', async () => {
+  resetClientState();
+  const db = createInitialDatabase('Prompt EBM');
+  clientState.workspace.services = db.services;
+  clientState.nav.selectedServiceId = 'reanimation';
+  clientState.nav.selectedPatientId = 'r1';
+
+  const origDoc = (globalThis as { document?: unknown }).document;
+  const origHtmlInp = (globalThis as { HTMLInputElement?: unknown }).HTMLInputElement;
+  const origFetch = globalThis.fetch;
+  const origDomParser = (globalThis as { DOMParser?: unknown }).DOMParser;
+
+  class MockInput {
+    value: string;
+    constructor(v: string) { this.value = v; }
+    focus() {}
+    setSelectionRange() {}
+  }
+
+  const elements: Record<string, unknown> = {
+    'new-update-editor': { innerText: 'Constantes stables', innerHTML: '<b>Constantes stables</b>', focus() {} },
+    'note-author-select': { value: 'Dr MOUDENE Anas', focus() {} },
+    'mlab-label': { value: 'Bilan soir' },
+    'mlab-hb': { value: '11,4' },
+    'mlab-k': { value: '4,1' },
+    'staff-chat-input': { value: 'Analyser iono' }
+  };
+
+  const removedAttrs: string[] = [];
+  let mountedCount = 0;
+  (globalThis as { HTMLInputElement?: unknown }).HTMLInputElement = MockInput;
+  (globalThis as { DOMParser?: unknown }).DOMParser = class {
+    parseFromString(html: string) {
+      return {
+        body: {
+          innerHTML: html.replace(/<script[\s\S]*?<\/script>/gi, ''),
+          childNodes: [{ id: 'n1' }],
+          querySelectorAll: (sel: string) => {
+            if (sel.includes('script')) return [{ remove() {} }];
+            return [{
+              attributes: [{ name: 'onclick', value: 'x()' }, { name: 'href', value: 'javascript:alert(1)' }],
+              removeAttribute(name: string) { removedAttrs.push(name); }
+            }];
+          }
+        }
+      };
+    }
+  };
+  (globalThis as { document?: unknown }).document = {
+    getElementById: (id: string) => elements[id] ?? null
+  };
+
+  let fetchedUrls: string[] = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = String(url);
+    fetchedUrls.push(u);
+    if (u.includes('/api/staff/chat/')) {
+      return new Response(JSON.stringify({ error: 'IA indisponible', messages: [{ id: 'm1', role: 'user', time: 't', text: 'q' }] }), { status: 502 });
+    }
+    if (u.includes('/api/workspace')) {
+      return new Response(JSON.stringify({
+        currentUser: db.users[0],
+        doctors: db.users,
+        services: db.services,
+        archivedPatients: [],
+        alerts: [],
+        dismissedCount: 0,
+        whatsapp: { ...db.whatsapp, queue: [] },
+        staffConfig: { configured: true, provider: 'deepseek', model: 'deepseek-reasoner', customModel: '', hasApiKey: true, apiKeyMasked: 'de••mo', baseUrl: '', anonymize: true, systemPrompt: 'EBM' }
+      }), { status: 200 });
+    }
+    if (u.includes('/api/whatsapp/queue/')) {
+      return new Response(JSON.stringify({ whatsapp: { ...db.whatsapp, queue: [] } }), { status: 200 });
+    }
+    if (u.endsWith('/labs')) {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { values: Record<string, number> };
+      assert.equal(body.values.hb, 11.4);
+      return new Response(JSON.stringify({ lab: { id: 'l1', label: 'Bilan soir', source: 'Manuel', values: body.values } }), { status: 201 });
+    }
+    return new Response(JSON.stringify({ entry: { id: 'cu1', time: 'now', author: 'Dr MOUDENE Anas', note: 'Constantes stables', attachments: [] } }), { status: 201 });
+  }) as typeof fetch;
+
+  try {
+    handleSearchInput(new MockInput('choc septique ') as unknown as HTMLInputElement);
+    assert.equal(clientState.nav.searchQuery, 'choc septique ');
+    assert.equal(clientState.nav.view, 'search');
+
+    await handleJournalComposerSubmit();
+    assert.equal(fetchedUrls.some((u) => u.includes('/updates')), true);
+
+    await handleNewLabSubmit();
+    assert.equal(fetchedUrls.some((u) => u.includes('/labs')), true);
+
+    clientState.staff.patientId = 'r1';
+    await sendStaffMessage();
+    assert.equal((elements['staff-chat-input'] as { value: string }).value, 'Analyser iono');
+
+    clientState.whatsapp.data = db.whatsapp;
+    await whatsappActions['wa-reject']!({ dataset: { queueId: 'wa-1' } } as unknown as HTMLElement);
+    assert.equal(fetchedUrls.filter((u) => u.includes('/api/workspace')).length >= 3, true);
+
+    removedAttrs.length = 0;
+    const sanitized = sanitizeRichHtml('<b>OK</b><script>bad()</script>');
+    assert.equal(sanitized.includes('<script'), false);
+    assert.deepEqual(removedAttrs, ['onclick', 'href']);
+
+    mountHtml({
+      ownerDocument: { importNode: (n: unknown) => n },
+      replaceChildren: (...nodes: unknown[]) => { mountedCount = nodes.length; }
+    } as unknown as Element, '<p>OK</p>');
+    assert.equal(mountedCount, 1);
+  } finally {
+    clearToastTimer();
+    globalThis.fetch = origFetch;
+    (globalThis as { DOMParser?: unknown }).DOMParser = origDomParser;
+    (globalThis as { HTMLInputElement?: unknown }).HTMLInputElement = origHtmlInp;
+    (globalThis as { document?: unknown }).document = origDoc;
   }
 });

@@ -6,7 +6,8 @@ import type {
   PatientRecord,
   ServiceDef,
   StaffAiConfig,
-  StaffChatMessage
+  StaffChatMessage,
+  StaffProviderId
 } from '../shared/types.js';
 
 export function formatPatientPromptContext(service: ServiceDef, patient: PatientRecord, anonymize: boolean): string {
@@ -54,11 +55,15 @@ function buildCriticalHyperkalemiaAdvice(
   patient: PatientRecord,
   attLine: string
 ): string {
+  const markers: string[] = [];
+  if (vals.crp !== undefined) markers.push(`CRP ${formatLabValue('crp', vals.crp)} mg/L`);
+  if (vals.lactates !== undefined) markers.push(`lactates ${formatLabValue('lactates', vals.lactates)} mmol/L`);
+  const markersSuffix = markers.length > 0 ? ` (${markers.join(', ')})` : '';
   return (
     `**Alertes / Urgences immédiates (Red Flags) :**\n` +
     `• **Hyperkaliémie menaçante à ${formatLabValue('k', vals.k)} mmol/L**${vals.creat ? ` associée à une **insuffisance rénale (Créat ${formatLabValue('creat', vals.creat)} µmol/L)**` : ''} : risque rythmique ventriculaire immédiat.\n\n` +
     `**Analyse du Staff :**\n${attLine}` +
-    `• **Contexte :** ${patient.dx}${vals.crp ? ` (CRP ${formatLabValue('crp', vals.crp)} mg/L` : ''}${vals.lactates ? `, lactates ${formatLabValue('lactates', vals.lactates)} mmol/L)` : ''}.\n\n` +
+    `• **Contexte :** ${patient.dx}${markersSuffix}.\n\n` +
     `**Conduite à tenir proposée (Actionnable) :**\n` +
     `• **Bilan / Monitorage :** Scope continu + ECG 12 dérivations, K+ et gazométrie à H1–H2, diurèse horaire (objectif ≥ 0,5 mL/kg/h).\n` +
     `• **Stratégie thérapeutique :** Gluconate de Calcium 10 % 1 g IVL sur 3–5 min ; Insuline rapide 10 UI dans G30 % 250 mL IV (glycémie horaire) ; arrêt de tout apport potassique.\n` +
@@ -140,6 +145,26 @@ async function readErrorBodySnippet(response: Response): Promise<string> {
   }
 }
 
+const AI_FETCH_TIMEOUT_MS = 45_000;
+
+async function fetchProviderJson<T>(providerLabel: string, url: string, init: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, { ...init, signal: AbortSignal.timeout(AI_FETCH_TIMEOUT_MS) });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'Erreur réseau';
+    throw new Error(`Connexion impossible (${providerLabel}) : ${reason}`);
+  }
+  if (!response.ok) {
+    throw new Error(`Erreur ${providerLabel} (${response.status}): ${await readErrorBodySnippet(response)}`);
+  }
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new Error(`Réponse JSON invalide reçue de ${providerLabel}.`);
+  }
+}
+
 async function callOpenAiCompatibleChat(
   endpoint: string,
   apiKey: string,
@@ -149,15 +174,11 @@ async function callOpenAiCompatibleChat(
 ): Promise<string> {
   const cleanEndpoint = endpoint.replace(/\/+$/, '');
   const url = cleanEndpoint.endsWith('/chat/completions') ? cleanEndpoint : `${cleanEndpoint}/chat/completions`;
-  const response = await fetch(url, {
+  const data = await fetchProviderJson<{ choices?: Array<{ message?: { content?: string } }> }>('API', url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({ model, messages: [{ role: 'system', content: systemPrompt }, ...messages], temperature: 0.2 })
   });
-  if (!response.ok) {
-    throw new Error(`Erreur API (${response.status}): ${await readErrorBodySnippet(response)}`);
-  }
-  const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
   const reply = data.choices?.[0]?.message?.content?.trim();
   if (!reply) throw new Error('Réponse vide reçue du fournisseur IA.');
   return reply;
@@ -175,6 +196,7 @@ function buildGeminiParts(promptText: string, attachments: AttachmentItem[]): Ar
 }
 
 async function callGeminiChat(
+  endpoint: string,
   apiKey: string,
   model: string,
   systemPrompt: string,
@@ -182,7 +204,7 @@ async function callGeminiChat(
   userPayload: string,
   attachments: AttachmentItem[]
 ): Promise<string> {
-  const baseUrl = AI_PROVIDERS.gemini.baseUrl.replace(/\/+$/, '');
+  const baseUrl = endpoint.replace(/\/+$/, '');
   const url = `${baseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const contents = [
     ...historyTurns.map((m) => ({
@@ -192,39 +214,36 @@ async function callGeminiChat(
     { role: 'user', parts: buildGeminiParts(userPayload, attachments) }
   ];
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: systemPrompt }] },
-      contents
-    })
-  });
-  if (!response.ok) {
-    throw new Error(`Erreur Gemini API (${response.status}): ${await readErrorBodySnippet(response)}`);
-  }
-  const data = (await response.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+  const data = await fetchProviderJson<{ candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }>(
+    'Gemini API',
+    url,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: systemPrompt }] },
+        contents
+      })
+    }
+  );
   const reply = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('\n').trim();
   if (!reply) throw new Error('Réponse vide reçue de Gemini.');
   return reply;
 }
 
 async function callAnthropicChat(
+  endpoint: string,
   apiKey: string,
   model: string,
   systemPrompt: string,
   messages: ChatTurn[]
 ): Promise<string> {
-  const url = `${AI_PROVIDERS.anthropic.baseUrl.replace(/\/+$/, '')}/messages`;
-  const response = await fetch(url, {
+  const url = `${endpoint.replace(/\/+$/, '')}/messages`;
+  const data = await fetchProviderJson<{ content?: Array<{ type?: string; text?: string }> }>('Anthropic API', url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({ model, max_tokens: 2048, system: systemPrompt, messages })
   });
-  if (!response.ok) {
-    throw new Error(`Erreur Anthropic API (${response.status}): ${await readErrorBodySnippet(response)}`);
-  }
-  const data = (await response.json()) as { content?: Array<{ type?: string; text?: string }> };
   const reply = data.content?.map((c) => c.text ?? '').join('\n').trim();
   if (!reply) throw new Error('Réponse vide reçue d’Anthropic.');
   return reply;
@@ -261,6 +280,16 @@ export interface RunStaffAiParams {
   allServices: ServiceDef[];
 }
 
+function resolveProviderEndpoint(cfg: StaffAiConfig, providerId: StaffProviderId): string {
+  const fallback = AI_PROVIDERS[providerId].baseUrl;
+  const raw = (cfg.baseUrl || '').trim();
+  if (!raw) return fallback;
+  const isAnotherDefault = Object.entries(AI_PROVIDERS).some(
+    ([id, meta]) => id !== providerId && meta.baseUrl && raw === meta.baseUrl
+  );
+  return isAnotherDefault ? fallback : raw;
+}
+
 /** Builds an initial or follow-up Staff Médical message using configured cloud AI or demo key fallback. */
 export async function runStaffAiTurn(params: RunStaffAiParams): Promise<StaffChatMessage> {
   const { cfg, systemPrompt, history, question, attachments, service, patient, allServices } = params;
@@ -289,12 +318,32 @@ export async function runStaffAiTurn(params: RunStaffAiParams): Promise<StaffCha
 
   let replyText: string;
   if (cfg.provider === 'gemini') {
-    replyText = await callGeminiChat(cfg.apiKey, modelName, systemPrompt, historyTurns, userPayload, attachments);
+    replyText = await callGeminiChat(
+      resolveProviderEndpoint(cfg, 'gemini'),
+      cfg.apiKey,
+      modelName,
+      systemPrompt,
+      historyTurns,
+      userPayload,
+      attachments
+    );
   } else if (cfg.provider === 'anthropic') {
-    replyText = await callAnthropicChat(cfg.apiKey, modelName, systemPrompt, mappedHistory);
+    replyText = await callAnthropicChat(
+      resolveProviderEndpoint(cfg, 'anthropic'),
+      cfg.apiKey,
+      modelName,
+      systemPrompt,
+      mappedHistory
+    );
   } else {
-    const fallbackUrl = cfg.provider === 'openai' ? AI_PROVIDERS.openai.baseUrl : AI_PROVIDERS.deepseek.baseUrl;
-    replyText = await callOpenAiCompatibleChat(cfg.baseUrl || fallbackUrl, cfg.apiKey, modelName, systemPrompt, mappedHistory);
+    const fallbackProvider = cfg.provider === 'openai' ? 'openai' : 'deepseek';
+    replyText = await callOpenAiCompatibleChat(
+      resolveProviderEndpoint(cfg, fallbackProvider),
+      cfg.apiKey,
+      modelName,
+      systemPrompt,
+      mappedHistory
+    );
   }
 
   return { id: randomUUID(), role: 'ai', time: `${modelName} · Staff`, text: replyText };

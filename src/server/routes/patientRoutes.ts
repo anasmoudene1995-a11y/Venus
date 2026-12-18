@@ -1,35 +1,34 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Response } from 'express';
+import { sanitizeHtmlFallback } from '../../shared/html.js';
 import { IMAGING_MODALITIES } from '../../shared/labParams.js';
 import type {
+  AlertMutationResponse,
+  ClinicalUpdateResponse,
+  DischargePatientResponse,
   ImagingModality,
+  ImagingMutationResponse,
+  LabMutationResponse,
+  OkResponse,
+  PatientMutationResponse,
   PatientRecord,
   PatientStatus,
   ServiceDef,
-  UserAccount
+  UserAccount,
+  WorkspaceSnapshot
 } from '../../shared/types.js';
 import {
-  asRecord,
   formatCurrentTimestamp,
+  normalizeText,
   parseNumericLabMap,
+  readBodyRecordOr400,
   requireAuth,
+  resolveAge,
   sanitizeAttachmentsInput,
-  sanitizeBasicHtml,
   withAuth,
   type AuthenticatedRequest
 } from '../http.js';
 import { prependClinicalUpdate, type VenusStore } from '../store.js';
-
-function normalizeText(value: unknown, fallback = ''): string {
-  const trimmed = String(value ?? '').trim();
-  return trimmed || fallback;
-}
-
-function resolveAge(raw: unknown, fallback: number): number {
-  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
-}
 
 function resolveStatus(raw: unknown): PatientStatus {
   if (raw === 'critique' || raw === 'vigilance') return raw;
@@ -75,7 +74,7 @@ function buildNewPatientRecord(body: Record<string, unknown>, service: ServiceDe
 }
 
 function handleGetWorkspace(store: VenusStore, res: Response, user: UserAccount): void {
-  res.json({
+  const snapshot: WorkspaceSnapshot = {
     currentUser: store.toSafeUser(user),
     doctors: store.listSafeUsers(),
     services: store.getServices(),
@@ -84,12 +83,14 @@ function handleGetWorkspace(store: VenusStore, res: Response, user: UserAccount)
     dismissedCount: store.getDismissedAlertIds().size,
     whatsapp: store.getWhatsAppState(),
     staffConfig: store.getSafeStaffConfig(user.id)
-  });
+  };
+  res.json(snapshot);
 }
 
 function handleCreatePatient(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
-  const body = asRecord(req.body);
-  if (!body || !normalizeText(body.lastName) || !normalizeText(body.firstName)) {
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
+  if (!normalizeText(body.lastName) || !normalizeText(body.firstName)) {
     res.status(400).json({ error: 'Le nom et le prénom du malade sont obligatoires.' });
     return;
   }
@@ -102,16 +103,13 @@ function handleCreatePatient(store: VenusStore, req: AuthenticatedRequest, res: 
 
   const patient = buildNewPatientRecord(body, service, user.name);
   store.admitPatient(service, patient);
-  res.status(201).json({ serviceId: service.id, patient });
+  res.status(201).json({ serviceId: service.id, patient } satisfies PatientMutationResponse);
 }
 
 function handleSetStatus(store: VenusStore, req: AuthenticatedRequest, res: Response): void {
-  const body = asRecord(req.body);
-  const ctx = body ? findPatientOr404(store, req, res) : null;
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
-  }
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
+  const ctx = findPatientOr404(store, req, res);
   if (!ctx) return;
 
   const status = body.status;
@@ -125,11 +123,8 @@ function handleSetStatus(store: VenusStore, req: AuthenticatedRequest, res: Resp
 }
 
 function handleTransferPatient(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
-  const body = asRecord(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
-  }
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
   const ctx = findPatientOr404(store, req, res);
   if (!ctx) return;
 
@@ -140,30 +135,24 @@ function handleTransferPatient(store: VenusStore, req: AuthenticatedRequest, res
   }
   const targetRoom = normalizeText(body.targetRoom, targetSrv.rooms[0] ?? 'Salle 1');
   store.transferPatientRecord(ctx.service, targetSrv, ctx.patient, targetRoom, user.name);
-  res.json({ serviceId: targetSrv.id, patient: ctx.patient });
+  res.json({ serviceId: targetSrv.id, patient: ctx.patient } satisfies PatientMutationResponse);
 }
 
 function handleDischargePatient(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
-  const body = asRecord(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
-  }
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
   const ctx = findPatientOr404(store, req, res);
   if (!ctx) return;
 
   const reason = normalizeText(body.reason, 'Retour à domicile');
   const note = normalizeText(body.note);
   const archived = store.dischargePatientRecord(ctx.service, ctx.patient, reason, note, user.name);
-  res.json({ archived, serviceId: ctx.service.id });
+  res.json({ archived, serviceId: ctx.service.id } satisfies DischargePatientResponse);
 }
 
-function handleCreateUpdate(store: VenusStore, req: AuthenticatedRequest, res: Response): void {
-  const body = asRecord(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
-  }
+function handleCreateUpdate(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
   const ctx = findPatientOr404(store, req, res);
   if (!ctx) return;
 
@@ -171,6 +160,10 @@ function handleCreateUpdate(store: VenusStore, req: AuthenticatedRequest, res: R
   const validDoctor = store.listSafeUsers().find((d) => d.name.trim().toLowerCase() === chosenAuthor.toLowerCase());
   if (!validDoctor) {
     res.status(400).json({ error: 'Veuillez sélectionner votre identité dans la liste des médecins avant d’enregistrer votre avis.' });
+    return;
+  }
+  if (validDoctor.id !== user.id) {
+    res.status(403).json({ error: 'Vous ne pouvez enregistrer un avis que sous votre propre identité de session.' });
     return;
   }
 
@@ -188,14 +181,14 @@ function handleCreateUpdate(store: VenusStore, req: AuthenticatedRequest, res: R
   const entry = {
     id: `cu-${randomUUID().slice(0, 8)}`,
     time: 'Aujourd’hui · À l’instant',
-    author: validDoctor.name,
+    author: user.name,
     note: note || 'Document(s) clinique(s) joint(s).',
-    noteHtml: typeof body.noteHtml === 'string' && body.noteHtml ? sanitizeBasicHtml(body.noteHtml) : undefined,
+    noteHtml: typeof body.noteHtml === 'string' && body.noteHtml ? sanitizeHtmlFallback(body.noteHtml) : undefined,
     attachments
   };
   prependClinicalUpdate(ctx.patient, entry, note || `${attachments.length} document(s) joint(s)`);
   store.save();
-  res.status(201).json({ entry });
+  res.status(201).json({ entry } satisfies ClinicalUpdateResponse);
 }
 
 function findOwnedUpdateOrError(
@@ -221,11 +214,8 @@ function findOwnedUpdateOrError(
 }
 
 function handleEditUpdate(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
-  const body = asRecord(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
-  }
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
   const owned = findOwnedUpdateOrError(store, req, res, user, 'modifier');
   if (!owned) return;
   const { ctx, entry } = owned;
@@ -242,7 +232,7 @@ function handleEditUpdate(store: VenusStore, req: AuthenticatedRequest, res: Res
   }
 
   entry.note = note || 'Document(s) clinique(s) joint(s).';
-  entry.noteHtml = typeof body.noteHtml === 'string' && body.noteHtml ? sanitizeBasicHtml(body.noteHtml) : undefined;
+  entry.noteHtml = typeof body.noteHtml === 'string' && body.noteHtml ? sanitizeHtmlFallback(body.noteHtml) : undefined;
   entry.attachments = attachments;
   if (!entry.time.includes('modifié')) entry.time = `${entry.time} · modifié`;
   if (ctx.patient.clinicalUpdates[0]?.id === entry.id) {
@@ -250,7 +240,7 @@ function handleEditUpdate(store: VenusStore, req: AuthenticatedRequest, res: Res
     ctx.patient.time = entry.time;
   }
   store.save();
-  res.json({ entry });
+  res.json({ entry } satisfies ClinicalUpdateResponse);
 }
 
 function handleDeleteUpdate(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
@@ -259,17 +249,16 @@ function handleDeleteUpdate(store: VenusStore, req: AuthenticatedRequest, res: R
   const { ctx, entry } = owned;
 
   ctx.patient.clinicalUpdates = ctx.patient.clinicalUpdates.filter((u) => u.id !== entry.id);
-  ctx.patient.updateNote = ctx.patient.clinicalUpdates[0]?.note ?? '';
+  const top = ctx.patient.clinicalUpdates[0];
+  ctx.patient.updateNote = top?.note ?? '';
+  ctx.patient.time = top?.time ?? '';
   store.save();
-  res.json({ ok: true });
+  res.json({ ok: true } satisfies OkResponse);
 }
 
 function handleCreateLab(store: VenusStore, req: AuthenticatedRequest, res: Response): void {
-  const body = asRecord(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
-  }
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
   const ctx = findPatientOr404(store, req, res);
   if (!ctx) return;
 
@@ -287,7 +276,7 @@ function handleCreateLab(store: VenusStore, req: AuthenticatedRequest, res: Resp
   };
   ctx.patient.labs.push(lab);
   store.save();
-  res.status(201).json({ lab });
+  res.status(201).json({ lab } satisfies LabMutationResponse);
 }
 
 function resolveImagingModality(raw: unknown): ImagingModality | null {
@@ -298,11 +287,8 @@ function resolveImagingModality(raw: unknown): ImagingModality | null {
 }
 
 function handleCreateImaging(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
-  const body = asRecord(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
-  }
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
   const ctx = findPatientOr404(store, req, res);
   if (!ctx) return;
 
@@ -331,15 +317,12 @@ function handleCreateImaging(store: VenusStore, req: AuthenticatedRequest, res: 
   };
   ctx.patient.imaging.unshift(report);
   store.save();
-  res.status(201).json({ report });
+  res.status(201).json({ report } satisfies ImagingMutationResponse);
 }
 
 function handleCreateAlert(store: VenusStore, req: AuthenticatedRequest, res: Response): void {
-  const body = asRecord(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
-  }
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
   const message = normalizeText(body.message);
   if (!message) {
     res.status(400).json({ error: 'Le message d’alerte est requis.' });
@@ -348,6 +331,10 @@ function handleCreateAlert(store: VenusStore, req: AuthenticatedRequest, res: Re
 
   const patientId = normalizeText(body.patientId);
   const found = patientId ? store.findPatientContext(patientId) : null;
+  if (patientId && !found) {
+    res.status(404).json({ error: 'Malade introuvable pour cette alerte.' });
+    return;
+  }
   const custom = {
     id: `custom-${randomUUID().slice(0, 8)}`,
     severity: body.severity === 'vigilance' ? ('vigilance' as const) : ('critique' as const),
@@ -359,17 +346,17 @@ function handleCreateAlert(store: VenusStore, req: AuthenticatedRequest, res: Re
     patientId
   };
   store.addCustomAlert(custom);
-  res.status(201).json({ alert: custom });
+  res.status(201).json({ alert: custom } satisfies AlertMutationResponse);
 }
 
 function handleDismissAlert(store: VenusStore, req: AuthenticatedRequest, res: Response): void {
   store.dismissAlert(String(req.params.id ?? ''));
-  res.json({ ok: true });
+  res.json({ ok: true } satisfies OkResponse);
 }
 
 function handleRestoreAlerts(store: VenusStore, res: Response): void {
   store.restoreDismissedAlerts();
-  res.json({ ok: true });
+  res.json({ ok: true } satisfies OkResponse);
 }
 
 export function createPatientRouter(store: VenusStore): Router {
@@ -378,17 +365,17 @@ export function createPatientRouter(store: VenusStore): Router {
 
   router.get('/workspace', auth, withAuth((_req, res, user) => handleGetWorkspace(store, res, user)));
   router.post('/patients', auth, withAuth((req, res, user) => handleCreatePatient(store, req, res, user)));
-  router.patch('/patients/:id/status', auth, (req, res) => handleSetStatus(store, req, res));
+  router.patch('/patients/:id/status', auth, withAuth((req, res) => handleSetStatus(store, req, res)));
   router.post('/patients/:id/transfer', auth, withAuth((req, res, user) => handleTransferPatient(store, req, res, user)));
   router.post('/patients/:id/discharge', auth, withAuth((req, res, user) => handleDischargePatient(store, req, res, user)));
-  router.post('/patients/:id/updates', auth, (req, res) => handleCreateUpdate(store, req, res));
+  router.post('/patients/:id/updates', auth, withAuth((req, res, user) => handleCreateUpdate(store, req, res, user)));
   router.patch('/patients/:id/updates/:updateId', auth, withAuth((req, res, user) => handleEditUpdate(store, req, res, user)));
   router.delete('/patients/:id/updates/:updateId', auth, withAuth((req, res, user) => handleDeleteUpdate(store, req, res, user)));
-  router.post('/patients/:id/labs', auth, (req, res) => handleCreateLab(store, req, res));
+  router.post('/patients/:id/labs', auth, withAuth((req, res) => handleCreateLab(store, req, res)));
   router.post('/patients/:id/imaging', auth, withAuth((req, res, user) => handleCreateImaging(store, req, res, user)));
-  router.post('/alerts', auth, (req, res) => handleCreateAlert(store, req, res));
-  router.post('/alerts/:id/dismiss', auth, (req, res) => handleDismissAlert(store, req, res));
-  router.post('/alerts/restore', auth, (_req, res) => handleRestoreAlerts(store, res));
+  router.post('/alerts', auth, withAuth((req, res) => handleCreateAlert(store, req, res)));
+  router.post('/alerts/:id/dismiss', auth, withAuth((req, res) => handleDismissAlert(store, req, res)));
+  router.post('/alerts/restore', auth, withAuth((_req, res) => handleRestoreAlerts(store, res)));
 
   return router;
 }

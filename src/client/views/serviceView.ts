@@ -77,7 +77,7 @@ export function renderServiceView(service: ServiceDef): string {
 }
 
 export function renderSearchResultsView(): string {
-  const q = clientState.nav.searchQuery;
+  const q = clientState.nav.searchQuery.trim().toLowerCase();
   const matches = allPatientsFlat().filter(({ service, patient }) =>
     `${patient.name} ${patient.bed} ${patient.dx} ${service.name}`.toLowerCase().includes(q)
   );

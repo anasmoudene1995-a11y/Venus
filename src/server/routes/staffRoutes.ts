@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Response } from 'express';
 import { formatStaffJournalHtml } from '../../shared/html.js';
-import { AI_PROVIDERS } from '../../shared/providers.js';
-import type { AttachmentItem, StaffProviderId, UserAccount } from '../../shared/types.js';
-import { asRecord, requireAuth, sanitizeAttachmentsInput, withAuth, type AuthenticatedRequest } from '../http.js';
+import { AI_PROVIDERS, isStaffProviderId } from '../../shared/providers.js';
+import type { AttachmentItem, PatientRecord, ServiceDef, StaffProviderId, UserAccount } from '../../shared/types.js';
+import { readBodyRecordOr400, requireAuth, sanitizeAttachmentsInput, withAuth, type AuthenticatedRequest } from '../http.js';
 import { runStaffAiTurn } from '../staffAi.js';
 import { prependClinicalUpdate, type VenusStore } from '../store.js';
 
@@ -12,9 +12,7 @@ function resolveSavedStaffPayload(
   existing: ReturnType<VenusStore['getUserStaffConfig']>
 ): { config: ReturnType<VenusStore['getUserStaffConfig']>['config']; prompt: string } | { error: string } {
   const rawProv = body.provider;
-  const provider: StaffProviderId = typeof rawProv === 'string' && rawProv in AI_PROVIDERS
-    ? (rawProv as StaffProviderId)
-    : existing.config.provider;
+  const provider: StaffProviderId = isStaffProviderId(rawProv) ? rawProv : existing.config.provider;
   const meta = AI_PROVIDERS[provider];
   const model = String(body.model ?? existing.config.model ?? meta.defaultModel).trim();
   const finalKey = (typeof body.apiKey === 'string' ? body.apiKey.trim() : '') || existing.config.apiKey;
@@ -48,11 +46,8 @@ function handleGetConfig(store: VenusStore, res: Response, user: UserAccount): v
 }
 
 function handleSaveConfig(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
-  const body = asRecord(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
-  }
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
   const existing = store.getUserStaffConfig(user.id);
   const parsed = resolveSavedStaffPayload(body, existing);
   if ('error' in parsed) {
@@ -74,12 +69,16 @@ function handleResetPrompt(store: VenusStore, res: Response, user: UserAccount):
   res.json({ config: store.getSafeStaffConfig(user.id) });
 }
 
-function resolveChatPatientContext(store: VenusStore, patientId: string, res: Response) {
-  if (patientId === '__all__') return null;
+function findChatContextOr404(
+  store: VenusStore,
+  patientId: string,
+  res: Response
+): { service: ServiceDef | null; patient: PatientRecord | null } | null {
+  if (patientId === '__all__') return { service: null, patient: null };
   const ctx = store.findPatientContext(patientId);
   if (!ctx) {
     res.status(404).json({ error: 'Malade introuvable pour cette discussion.' });
-    return undefined;
+    return null;
   }
   return ctx;
 }
@@ -90,8 +89,8 @@ async function handleGetChat(store: VenusStore, req: AuthenticatedRequest, res: 
     res.status(403).json({ error: 'Veuillez d’abord configurer votre clé API.' });
     return;
   }
-  const ctx = resolveChatPatientContext(store, patientId, res);
-  if (ctx === undefined) return;
+  const ctx = findChatContextOr404(store, patientId, res);
+  if (!ctx) return;
 
   const existingThread = store.getUserStaffChats(user.id)[patientId];
   if (existingThread && existingThread.length > 0) {
@@ -107,8 +106,8 @@ async function handleGetChat(store: VenusStore, req: AuthenticatedRequest, res: 
       history: [],
       question: 'Synthèse EBM initiale du dossier et conduite à tenir.',
       attachments: [],
-      service: ctx?.service ?? null,
-      patient: ctx?.patient ?? null,
+      service: ctx.service,
+      patient: ctx.patient,
       allServices: store.getServices()
     });
     const thread = store.ensureUserStaffChatThread(user.id, patientId);
@@ -121,24 +120,21 @@ async function handleGetChat(store: VenusStore, req: AuthenticatedRequest, res: 
   }
 }
 
-function parseChatTurnRequest(
+function validateChatTurnOrError(
   store: VenusStore,
   req: AuthenticatedRequest,
   res: Response,
   user: UserAccount
 ) {
-  const body = asRecord(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return null;
-  }
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return null;
   const patientId = String(req.params.patientId ?? 'r1');
   if (!store.getSafeStaffConfig(user.id).configured) {
     res.status(403).json({ error: 'Veuillez d’abord configurer votre clé API.' });
     return null;
   }
-  const ctx = resolveChatPatientContext(store, patientId, res);
-  if (ctx === undefined) return null;
+  const ctx = findChatContextOr404(store, patientId, res);
+  if (!ctx) return null;
 
   const attachments = sanitizeAttachmentsInput(body.attachments);
   if (!attachments) {
@@ -155,7 +151,7 @@ function parseChatTurnRequest(
 }
 
 async function handleSendChat(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): Promise<void> {
-  const parsed = parseChatTurnRequest(store, req, res, user);
+  const parsed = validateChatTurnOrError(store, req, res, user);
   if (!parsed) return;
   const { patientId, ctx, attachments, text } = parsed;
 
@@ -168,8 +164,8 @@ async function handleSendChat(store: VenusStore, req: AuthenticatedRequest, res:
       history: priorHistory,
       question: text,
       attachments,
-      service: ctx?.service ?? null,
-      patient: ctx?.patient ?? null,
+      service: ctx.service,
+      patient: ctx.patient,
       allServices: store.getServices()
     });
     const thread = store.ensureUserStaffChatThread(user.id, patientId);
@@ -184,11 +180,8 @@ async function handleSendChat(store: VenusStore, req: AuthenticatedRequest, res:
 }
 
 function handleCopyToJournal(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
-  const body = asRecord(req.body);
-  if (!body) {
-    res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
-  }
+  const body = readBodyRecordOr400(req, res);
+  if (!body) return;
   const patientId = String(req.params.patientId ?? '');
   const ctx = store.findPatientContext(patientId);
   if (!ctx) {

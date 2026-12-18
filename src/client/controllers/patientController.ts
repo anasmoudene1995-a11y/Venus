@@ -1,7 +1,8 @@
-import { PARAM_DEFS } from '../../shared/labParams.js';
+import { IMAGING_MODALITIES, PARAM_DEFS } from '../../shared/labParams.js';
 import type { AlertSeverity, ImagingModality, PatientStatus, SexCode } from '../../shared/types.js';
 import { api } from '../api.js';
-import { escapeHtml, readFileAsDataUrl, sanitizeRichHtml, setSelectOptions } from '../dom.js';
+import { escapeHtml, readFieldValue, readFileAsDataUrl, sanitizeRichHtml, setSelectOptions } from '../dom.js';
+import { execRichCommand, saveEditorSelection } from '../richEditor.js';
 import {
   clientState,
   getCurrentPatientContext,
@@ -11,6 +12,20 @@ import {
   type PatientTab
 } from '../state.js';
 import { refreshWorkspace, renderApp, renderModalRoot, showToast } from './renderController.js';
+
+function parsePatientStatus(raw: string): PatientStatus {
+  if (raw === 'critique' || raw === 'vigilance') return raw;
+  return 'stable';
+}
+
+function parseAlertSeverity(raw: string): AlertSeverity {
+  return raw === 'vigilance' ? 'vigilance' : 'critique';
+}
+
+function parseImagingModality(raw: string): ImagingModality {
+  const valid: readonly string[] = IMAGING_MODALITIES.filter((m) => m !== 'Toutes');
+  return valid.includes(raw) ? (raw as ImagingModality) : 'TDM / Scanner';
+}
 
 function focusJournalComposer(): void {
   const schedule = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn: () => void) => fn();
@@ -193,16 +208,62 @@ export async function handleUpdateFilesSelected(input: HTMLInputElement): Promis
   for (const file of files) {
     const lower = file.name.toLowerCase();
     const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
+    const isImage = file.type.startsWith('image/');
+    if (!isPdf && !isImage) continue;
     const dataUrl = await readFileAsDataUrl(file);
     clientState.clinical.draftAttachments.push({
       id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: file.name,
       kind: lower.includes('ecg') ? 'ECG' : isPdf ? 'Document PDF' : 'Image clinique',
-      mime: file.type || (isPdf ? 'application/pdf' : 'image/*'),
+      mime: file.type || (isPdf ? 'application/pdf' : 'image/png'),
       dataUrl
     });
   }
   renderApp();
+}
+
+export const patientChangeHandlers: Record<string, (target: HTMLElement) => Promise<void> | void> = {
+  'rich-font-select': (el) => {
+    if (el instanceof HTMLSelectElement && el.value) execRichCommand('fontName', el.value);
+  },
+  'rich-size-select': (el) => {
+    if (el instanceof HTMLSelectElement) execRichCommand('fontSize', el.value);
+  },
+  'rich-color-picker': (el) => {
+    if (el instanceof HTMLInputElement) execRichCommand('foreColor', el.value);
+  },
+  'note-author-select': (el) => {
+    if (el instanceof HTMLSelectElement) {
+      clientState.clinical.selectedNoteAuthor = el.value;
+      clientState.clinical.noteAuthorError = '';
+    }
+  },
+  'only-abnormal-chk': (el) => {
+    if (el instanceof HTMLInputElement) {
+      clientState.clinical.onlyAbnormal = el.checked;
+      renderApp();
+    }
+  },
+  'upd-file-input': (el) => {
+    if (el instanceof HTMLInputElement) return handleUpdateFilesSelected(el);
+  }
+};
+
+export function handleSearchInput(input: HTMLInputElement): void {
+  const raw = input.value;
+  clientState.nav.searchQuery = raw;
+  clientState.nav.view = raw.trim().length > 0 ? 'search' : 'home';
+  renderApp();
+  const el = document.getElementById('search-input');
+  if (el instanceof HTMLInputElement) {
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }
+}
+
+export function handleEditorInput(target: HTMLElement): void {
+  clientState.clinical.draftNoteHtml = target.innerHTML;
+  saveEditorSelection();
 }
 
 export async function handleJournalComposerSubmit(): Promise<void> {
@@ -211,7 +272,7 @@ export async function handleJournalComposerSubmit(): Promise<void> {
   const editor = document.getElementById('new-update-editor');
   const note = editor ? editor.innerText.trim() : '';
   const rawHtml = editor ? editor.innerHTML : '';
-  const author = (document.getElementById('note-author-select') as HTMLSelectElement | null)?.value ?? '';
+  const author = readFieldValue('note-author-select');
 
   if (!author) {
     clientState.clinical.draftNoteHtml = rawHtml;
@@ -222,19 +283,23 @@ export async function handleJournalComposerSubmit(): Promise<void> {
     return;
   }
 
-  const payload = {
-    author,
-    note,
-    noteHtml: note ? sanitizeRichHtml(rawHtml) : '',
-    attachments: clientState.clinical.draftAttachments
-  };
-
+  const noteHtml = note ? sanitizeRichHtml(rawHtml) : '';
+  const attachments = clientState.clinical.draftAttachments;
   const wasEditing = Boolean(clientState.clinical.editingUpdateId);
   if (clientState.clinical.editingUpdateId) {
-    await api.editClinicalUpdate(ctx.patient.id, clientState.clinical.editingUpdateId, payload);
+    await api.editClinicalUpdate(ctx.patient.id, clientState.clinical.editingUpdateId, {
+      note,
+      noteHtml,
+      attachments
+    });
     clientState.clinical.editingUpdateId = null;
   } else {
-    await api.createClinicalUpdate(ctx.patient.id, payload);
+    await api.createClinicalUpdate(ctx.patient.id, {
+      author,
+      note,
+      noteHtml,
+      attachments
+    });
   }
 
   clientState.clinical.draftNoteHtml = '';
@@ -247,14 +312,14 @@ export async function handleJournalComposerSubmit(): Promise<void> {
 
 export async function handleNewPatientSubmit(): Promise<void> {
   const res = await api.createPatient({
-    lastName: (document.getElementById('np-last') as HTMLInputElement).value,
-    firstName: (document.getElementById('np-first') as HTMLInputElement).value,
-    sex: ((document.getElementById('np-sex') as HTMLSelectElement).value === 'F' ? 'F' : 'H') as SexCode,
-    age: Number((document.getElementById('np-age') as HTMLInputElement).value),
-    status: (document.getElementById('np-status') as HTMLSelectElement).value as PatientStatus,
-    serviceId: (document.getElementById('np-service') as HTMLSelectElement).value,
-    bed: (document.getElementById('np-room') as HTMLSelectElement).value,
-    dx: (document.getElementById('np-dx') as HTMLInputElement).value
+    lastName: readFieldValue('np-last'),
+    firstName: readFieldValue('np-first'),
+    sex: (readFieldValue('np-sex') === 'F' ? 'F' : 'H') as SexCode,
+    age: Number(readFieldValue('np-age')),
+    status: parsePatientStatus(readFieldValue('np-status')),
+    serviceId: readFieldValue('np-service'),
+    bed: readFieldValue('np-room'),
+    dx: readFieldValue('np-dx')
   });
   clientState.ui.modal = null;
   await refreshWorkspace();
@@ -267,9 +332,9 @@ export async function handleNewPatientSubmit(): Promise<void> {
 
 export async function handleNewAlertSubmit(): Promise<void> {
   await api.createAlert({
-    patientId: (document.getElementById('ma-patient') as HTMLSelectElement).value,
-    severity: (document.getElementById('ma-severity') as HTMLSelectElement).value as AlertSeverity,
-    message: (document.getElementById('ma-message') as HTMLTextAreaElement).value
+    patientId: readFieldValue('ma-patient'),
+    severity: parseAlertSeverity(readFieldValue('ma-severity')),
+    message: readFieldValue('ma-message')
   });
   clientState.ui.modal = null;
   await refreshWorkspace();
@@ -281,11 +346,10 @@ export async function handleNewLabSubmit(): Promise<void> {
   if (!ctx) return;
   const values: Record<string, number> = {};
   for (const def of PARAM_DEFS) {
-    const inp = document.getElementById(`mlab-${def.code}`) as HTMLInputElement | null;
-    const raw = inp?.value.trim().replace(',', '.') ?? '';
+    const raw = readFieldValue(`mlab-${def.code}`).trim().replace(',', '.');
     if (raw !== '' && !Number.isNaN(Number(raw))) values[def.code] = Number(raw);
   }
-  await api.createLab(ctx.patient.id, (document.getElementById('mlab-label') as HTMLInputElement).value, values);
+  await api.createLab(ctx.patient.id, readFieldValue('mlab-label'), values);
   clientState.ui.modal = null;
   await refreshWorkspace();
   clientState.nav.activeTab = 'labs';
@@ -297,8 +361,8 @@ export async function handleTransferSubmit(): Promise<void> {
   if (!ctx) return;
   const res = await api.transferPatient(
     ctx.patient.id,
-    (document.getElementById('tr-service') as HTMLSelectElement).value,
-    (document.getElementById('tr-room') as HTMLSelectElement).value
+    readFieldValue('tr-service'),
+    readFieldValue('tr-room')
   );
   clientState.ui.modal = null;
   await refreshWorkspace();
@@ -311,8 +375,8 @@ export async function handleDischargeSubmit(): Promise<void> {
   if (!ctx) return;
   const res = await api.dischargePatient(
     ctx.patient.id,
-    (document.getElementById('dis-reason') as HTMLSelectElement).value,
-    (document.getElementById('dis-note') as HTMLTextAreaElement).value
+    readFieldValue('dis-reason'),
+    readFieldValue('dis-note')
   );
   clientState.ui.modal = null;
   await refreshWorkspace();
@@ -325,13 +389,13 @@ export async function handleNewImagingSubmit(): Promise<void> {
   const ctx = getCurrentPatientContext();
   if (!ctx) return;
   const res = await api.createImaging(ctx.patient.id, {
-    modality: (document.getElementById('mimg-mod') as HTMLSelectElement).value as ImagingModality,
-    date: (document.getElementById('mimg-date') as HTMLInputElement).value,
-    author: (document.getElementById('mimg-author') as HTMLInputElement).value,
-    title: (document.getElementById('mimg-title') as HTMLInputElement).value,
-    indication: (document.getElementById('mimg-indication') as HTMLInputElement).value,
-    conclusion: (document.getElementById('mimg-conclusion') as HTMLTextAreaElement).value,
-    findings: (document.getElementById('mimg-findings') as HTMLTextAreaElement).value
+    modality: parseImagingModality(readFieldValue('mimg-mod')),
+    date: readFieldValue('mimg-date'),
+    author: readFieldValue('mimg-author'),
+    title: readFieldValue('mimg-title'),
+    indication: readFieldValue('mimg-indication'),
+    conclusion: readFieldValue('mimg-conclusion'),
+    findings: readFieldValue('mimg-findings')
   });
   clientState.ui.modal = null;
   await refreshWorkspace();
