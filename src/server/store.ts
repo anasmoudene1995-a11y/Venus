@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { defaultStaffAiConfig } from '../shared/providers.js';
+import { defaultStaffAiConfig, isStaffProviderId } from '../shared/providers.js';
 import type {
   AlertItem,
   ArchivedPatient,
   AuthSession,
   ClinicalUpdate,
   CustomAlert,
+  LabEntry,
   PatientRecord,
   SafeStaffAiConfig,
   SafeUserAccount,
@@ -15,6 +16,7 @@ import type {
   StaffAiConfig,
   StaffChatMessage,
   UserAccount,
+  WorkspaceSnapshot,
   WhatsAppState
 } from '../shared/types.js';
 import { decryptSecret, encryptSecret, ensureMasterKey, maskApiKey } from './crypto.js';
@@ -46,6 +48,89 @@ export function prependClinicalUpdate(patient: PatientRecord, entry: ClinicalUpd
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+/** Deep-copies plain JSON state so read accessors never expose mutable internals. */
+function cloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function asString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function normalizeStaffAiConfig(raw: unknown, fallback: StaffAiConfig): StaffAiConfig {
+  const rec = isPlainRecord(raw) ? raw : null;
+  if (!rec) return { ...fallback };
+  return {
+    configured: typeof rec.configured === 'boolean' ? rec.configured : fallback.configured,
+    provider: isStaffProviderId(rec.provider) ? rec.provider : fallback.provider,
+    model: asString(rec.model, fallback.model),
+    customModel: asString(rec.customModel, fallback.customModel),
+    apiKey: asString(rec.apiKey, fallback.apiKey),
+    baseUrl: asString(rec.baseUrl, fallback.baseUrl),
+    anonymize: typeof rec.anonymize === 'boolean' ? rec.anonymize : fallback.anonymize
+  };
+}
+
+function normalizeStaffAiConfigMap(
+  raw: unknown,
+  fallback: VenusDatabase['staffAiByUser']
+): VenusDatabase['staffAiByUser'] {
+  if (!isPlainRecord(raw)) return { ...fallback };
+  const defaults = defaultStaffAiConfig();
+  const out: VenusDatabase['staffAiByUser'] = {};
+  for (const [userId, value] of Object.entries(raw)) {
+    out[userId] = normalizeStaffAiConfig(value, defaults);
+  }
+  return out;
+}
+
+function normalizeStringMap(raw: unknown, fallback: VenusDatabase['staffPromptsByUser']): VenusDatabase['staffPromptsByUser'] {
+  if (!isPlainRecord(raw)) return { ...fallback };
+  const out: VenusDatabase['staffPromptsByUser'] = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === 'string') out[key] = value;
+  }
+  return out;
+}
+
+function normalizeStaffChatMessage(raw: unknown): StaffChatMessage | null {
+  const rec = isPlainRecord(raw) ? raw : null;
+  if (!rec) return null;
+  if (rec.role !== 'user' && rec.role !== 'ai') return null;
+  if (typeof rec.id !== 'string' || typeof rec.time !== 'string' || typeof rec.text !== 'string') return null;
+  const attachments = Array.isArray(rec.attachments)
+    ? rec.attachments.filter((a) => isPlainRecord(a) && typeof a.id === 'string' && typeof a.dataUrl === 'string')
+    : undefined;
+  return {
+    id: rec.id,
+    role: rec.role,
+    time: rec.time,
+    text: rec.text,
+    ...(attachments ? { attachments: attachments as StaffChatMessage['attachments'] } : {})
+  };
+}
+
+function normalizeStaffChatsMap(
+  raw: unknown,
+  fallback: VenusDatabase['staffChatsByUser']
+): VenusDatabase['staffChatsByUser'] {
+  if (!isPlainRecord(raw)) return { ...fallback };
+  const out: VenusDatabase['staffChatsByUser'] = {};
+  for (const [userId, value] of Object.entries(raw)) {
+    if (!isPlainRecord(value)) continue;
+    const threads: Record<string, StaffChatMessage[]> = {};
+    for (const [patientId, thread] of Object.entries(value)) {
+      if (!Array.isArray(thread)) continue;
+      const messages = thread
+        .map(normalizeStaffChatMessage)
+        .filter((m): m is StaffChatMessage => m !== null);
+      if (messages.length > 0 || Array.isArray(thread)) threads[patientId] = messages;
+    }
+    out[userId] = threads;
+  }
+  return out;
 }
 
 function normalizeWhatsAppState(raw: unknown, fallback: WhatsAppState): WhatsAppState {
@@ -94,26 +179,30 @@ export class VenusStore {
       customAlerts: Array.isArray(parsed.customAlerts) ? parsed.customAlerts : [],
       dismissedAlerts: Array.isArray(parsed.dismissedAlerts) ? parsed.dismissedAlerts : [],
       whatsapp: normalizeWhatsAppState(parsed.whatsapp, seed.whatsapp),
-      staffAiByUser: isPlainRecord(parsed.staffAiByUser) ? (parsed.staffAiByUser as VenusDatabase['staffAiByUser']) : {},
-      staffPromptsByUser: isPlainRecord(parsed.staffPromptsByUser)
-        ? (parsed.staffPromptsByUser as VenusDatabase['staffPromptsByUser'])
-        : seed.staffPromptsByUser,
-      staffChatsByUser: isPlainRecord(parsed.staffChatsByUser) ? (parsed.staffChatsByUser as VenusDatabase['staffChatsByUser']) : {}
+      staffAiByUser: normalizeStaffAiConfigMap(parsed.staffAiByUser, seed.staffAiByUser),
+      staffPromptsByUser: normalizeStringMap(parsed.staffPromptsByUser, seed.staffPromptsByUser),
+      staffChatsByUser: normalizeStaffChatsMap(parsed.staffChatsByUser, seed.staffChatsByUser)
     };
   }
 
   private loadOrInitializeDb(): VenusDatabase {
     if (fs.existsSync(this.dbPath)) {
+      let loadError: unknown = null;
       try {
         const raw = fs.readFileSync(this.dbPath, 'utf8');
         const parsed = JSON.parse(raw) as Partial<VenusDatabase>;
         if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.services)) {
           return this.normalizeLoadedDb(parsed);
         }
-      } catch {
-        // Backup corrupt DB before initializing a clean replacement.
+        loadError = new Error('Structure de base VENUS invalide (users/services manquants).');
+      } catch (err) {
+        loadError = err;
       }
-      fs.renameSync(this.dbPath, `${this.dbPath}.corrupt.${Date.now()}`);
+      // Preserve the original failure instead of silently discarding it.
+      const reason = loadError instanceof Error ? loadError.message : String(loadError);
+      console.warn(`VENUS: base illisible (${reason}); sauvegarde puis réinitialisation.`);
+      const backupPath = `${this.dbPath}.corrupt.${Date.now()}`;
+      fs.renameSync(this.dbPath, backupPath);
     }
     const fresh = createInitialDatabase(this.defaultPrompt);
     this.persist(fresh);
@@ -185,16 +274,27 @@ export class VenusStore {
     return session;
   }
 
-  public resolveActiveSessionUser(sessionId: string | undefined): UserAccount | null {
+  private isSessionExpired(sess: AuthSession): boolean {
+    const createdMs = Date.parse(sess.createdAt);
+    return Number.isNaN(createdMs) || Date.now() - createdMs > SESSION_MAX_AGE_MS;
+  }
+
+  /** Pure lookup: never prunes state. Use for GET/read handlers. */
+  public peekActiveSessionUser(sessionId: string | undefined): UserAccount | null {
     if (!sessionId) return null;
     const sess = this.db.sessions.find((s) => s.id === sessionId);
-    if (!sess) return null;
-    const createdMs = Date.parse(sess.createdAt);
-    if (Number.isNaN(createdMs) || Date.now() - createdMs > SESSION_MAX_AGE_MS) {
-      this.deleteSession(sessionId);
-      return null;
-    }
+    if (!sess || this.isSessionExpired(sess)) return null;
     return this.findUserById(sess.userId);
+  }
+
+  /** Explicit command-style resolution: prunes an expired session as part of authentication. */
+  public resolveActiveSessionUser(sessionId: string | undefined): UserAccount | null {
+    const user = this.peekActiveSessionUser(sessionId);
+    if (!user && sessionId) {
+      const sess = this.db.sessions.find((s) => s.id === sessionId);
+      if (sess && this.isSessionExpired(sess)) this.deleteSession(sessionId);
+    }
+    return user;
   }
 
   public deleteSession(sessionId: string | undefined): void {
@@ -203,8 +303,22 @@ export class VenusStore {
     this.save();
   }
 
+  /** Immutable snapshot for read handlers; callers must use command methods to write. */
   public getServices(): ServiceDef[] {
-    return this.db.services;
+    return cloneJson(this.db.services);
+  }
+
+  public buildWorkspaceSnapshot(user: UserAccount): WorkspaceSnapshot {
+    return {
+      currentUser: this.toSafeUser(user),
+      doctors: this.listSafeUsers(),
+      services: this.getServices(),
+      archivedPatients: this.getArchivedPatients(),
+      alerts: this.computeActiveAlerts(),
+      dismissedCount: this.getDismissedAlertIds().size,
+      whatsapp: this.getWhatsAppState(),
+      staffConfig: this.getSafeStaffConfig(user.id)
+    };
   }
 
   public findServiceById(serviceId: string): ServiceDef | null {
@@ -217,6 +331,75 @@ export class VenusStore {
       if (patient) return { service, patient };
     }
     return null;
+  }
+
+  /** Command seam: the store owns mutation + persistence for a single patient. */
+  public updatePatient<T>(
+    patientId: string,
+    mutate: (patient: PatientRecord) => T
+  ): { result: T; patient: PatientRecord } | null {
+    const ctx = this.findPatientContext(patientId);
+    if (!ctx) return null;
+    const result = mutate(ctx.patient);
+    this.save();
+    return { result, patient: cloneJson(ctx.patient) };
+  }
+
+  public setPatientStatus(patientId: string, status: PatientRecord['status']): PatientRecord | null {
+    return this.updatePatient(patientId, (patient) => {
+      patient.status = status;
+    })?.patient ?? null;
+  }
+
+  public addClinicalUpdate(
+    patientId: string,
+    entry: ClinicalUpdate,
+    summaryOverride?: string
+  ): ClinicalUpdate | null {
+    return this.updatePatient(patientId, (patient) => {
+      prependClinicalUpdate(patient, entry, summaryOverride);
+      return entry;
+    })?.result ?? null;
+  }
+
+  public updateClinicalUpdate(
+    patientId: string,
+    updateId: string,
+    mutate: (entry: ClinicalUpdate) => void
+  ): ClinicalUpdate | null {
+    return this.updatePatient(patientId, (patient) => {
+      const entry = patient.clinicalUpdates.find((u) => u.id === updateId);
+      if (!entry) return null;
+      mutate(entry);
+      return entry;
+    })?.result ?? null;
+  }
+
+  public deleteClinicalUpdate(patientId: string, updateId: string): boolean {
+    const outcome = this.updatePatient(patientId, (patient) => {
+      const before = patient.clinicalUpdates.length;
+      patient.clinicalUpdates = patient.clinicalUpdates.filter((u) => u.id !== updateId);
+      if (before === patient.clinicalUpdates.length) return false;
+      const top = patient.clinicalUpdates[0];
+      patient.updateNote = top?.note ?? '';
+      patient.time = top?.time ?? '';
+      return true;
+    });
+    return outcome?.result === true;
+  }
+
+  public addLabEntry(patientId: string, lab: LabEntry): LabEntry | null {
+    return this.updatePatient(patientId, (patient) => {
+      patient.labs.push(lab);
+      return lab;
+    })?.result ?? null;
+  }
+
+  public addImagingReport(patientId: string, report: PatientRecord['imaging'][number]): PatientRecord['imaging'][number] | null {
+    return this.updatePatient(patientId, (patient) => {
+      patient.imaging.unshift(report);
+      return report;
+    })?.result ?? null;
   }
 
   public admitPatient(service: ServiceDef, patient: PatientRecord): void {
@@ -275,11 +458,36 @@ export class VenusStore {
   }
 
   public getArchivedPatients(): ArchivedPatient[] {
-    return this.db.archivedPatients;
+    return cloneJson(this.db.archivedPatients);
   }
 
+  /** Immutable snapshot for GET handlers. */
   public getWhatsAppState(): WhatsAppState {
-    return this.db.whatsapp;
+    return cloneJson(this.db.whatsapp);
+  }
+
+  /** Store-owned WhatsApp mutation: one save boundary, no mutable handle leaks. */
+  public updateWhatsApp(mutate: (wa: WhatsAppState) => void): WhatsAppState {
+    mutate(this.db.whatsapp);
+    this.save();
+    return cloneJson(this.db.whatsapp);
+  }
+
+  /**
+   * Atomically applies a WhatsApp queue decision: the queue item is removed only when
+   * `apply` succeeds, and all changes are persisted in a single save.
+   */
+  public commitWhatsAppValidation<T>(
+    queueId: string,
+    apply: (wa: WhatsAppState) => T | null
+  ): { result: T; whatsapp: WhatsAppState } | null {
+    const wa = this.db.whatsapp;
+    if (!wa.queue.some((q) => q.id === queueId)) return null;
+    const result = apply(wa);
+    if (result === null || result === undefined) return null;
+    wa.queue = wa.queue.filter((q) => q.id !== queueId);
+    this.save();
+    return { result, whatsapp: cloneJson(wa) };
   }
 
   public addCustomAlert(alert: CustomAlert): void {
@@ -418,9 +626,9 @@ export class VenusStore {
     this.save();
   }
 
-  /** Read-only access to a user's Staff AI chats (never mutates DB state). */
+  /** Read-only snapshot: returns cloned threads so callers cannot mutate canonical DB state. */
   public getUserStaffChats(userId: string): Readonly<Record<string, StaffChatMessage[]>> {
-    return this.db.staffChatsByUser[userId] ?? {};
+    return cloneJson(this.db.staffChatsByUser[userId] ?? {});
   }
 
   /** Returns or initializes a persisted chat thread array for writes. */

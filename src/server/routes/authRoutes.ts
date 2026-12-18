@@ -12,7 +12,8 @@ import type { VenusStore } from '../store.js';
 
 function handleGetAuthState(store: VenusStore, req: Request, res: Response): void {
   const cookies = parseCookies(req.headers.cookie);
-  const user = store.resolveActiveSessionUser(cookies[SESSION_COOKIE_NAME]);
+  // GET handler: use the pure lookup so a read never prunes persisted state.
+  const user = store.peekActiveSessionUser(cookies[SESSION_COOKIE_NAME]);
   const remembered = store.getRememberedUser();
   res.json({
     authenticated: Boolean(user),

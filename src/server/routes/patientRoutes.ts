@@ -14,8 +14,7 @@ import type {
   PatientRecord,
   PatientStatus,
   ServiceDef,
-  UserAccount,
-  WorkspaceSnapshot
+  UserAccount
 } from '../../shared/types.js';
 import {
   formatCurrentTimestamp,
@@ -28,7 +27,7 @@ import {
   withAuth,
   type AuthenticatedRequest
 } from '../http.js';
-import { prependClinicalUpdate, type VenusStore } from '../store.js';
+import type { VenusStore } from '../store.js';
 
 function resolveStatus(raw: unknown): PatientStatus {
   if (raw === 'critique' || raw === 'vigilance') return raw;
@@ -74,17 +73,7 @@ function buildNewPatientRecord(body: Record<string, unknown>, service: ServiceDe
 }
 
 function handleGetWorkspace(store: VenusStore, res: Response, user: UserAccount): void {
-  const snapshot: WorkspaceSnapshot = {
-    currentUser: store.toSafeUser(user),
-    doctors: store.listSafeUsers(),
-    services: store.getServices(),
-    archivedPatients: store.getArchivedPatients(),
-    alerts: store.computeActiveAlerts(),
-    dismissedCount: store.getDismissedAlertIds().size,
-    whatsapp: store.getWhatsAppState(),
-    staffConfig: store.getSafeStaffConfig(user.id)
-  };
-  res.json(snapshot);
+  res.json(store.buildWorkspaceSnapshot(user));
 }
 
 function handleCreatePatient(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
@@ -117,9 +106,8 @@ function handleSetStatus(store: VenusStore, req: AuthenticatedRequest, res: Resp
     res.status(400).json({ error: 'Statut invalide.' });
     return;
   }
-  ctx.patient.status = status;
-  store.save();
-  res.json({ patient: ctx.patient });
+  const patient = store.setPatientStatus(String(req.params.id ?? ''), status);
+  res.json({ patient });
 }
 
 function handleTransferPatient(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
@@ -186,9 +174,12 @@ function handleCreateUpdate(store: VenusStore, req: AuthenticatedRequest, res: R
     noteHtml: typeof body.noteHtml === 'string' && body.noteHtml ? sanitizeHtmlFallback(body.noteHtml) : undefined,
     attachments
   };
-  prependClinicalUpdate(ctx.patient, entry, note || `${attachments.length} document(s) joint(s)`);
-  store.save();
-  res.status(201).json({ entry } satisfies ClinicalUpdateResponse);
+  const saved = store.addClinicalUpdate(String(req.params.id ?? ''), entry, note || `${attachments.length} document(s) joint(s)`);
+  if (!saved) {
+    res.status(404).json({ error: 'Malade introuvable.' });
+    return;
+  }
+  res.status(201).json({ entry: saved } satisfies ClinicalUpdateResponse);
 }
 
 function findOwnedUpdateOrError(
@@ -231,16 +222,21 @@ function handleEditUpdate(store: VenusStore, req: AuthenticatedRequest, res: Res
     return;
   }
 
-  entry.note = note || 'Document(s) clinique(s) joint(s).';
-  entry.noteHtml = typeof body.noteHtml === 'string' && body.noteHtml ? sanitizeHtmlFallback(body.noteHtml) : undefined;
-  entry.attachments = attachments;
-  if (!entry.time.includes('modifié')) entry.time = `${entry.time} · modifié`;
-  if (ctx.patient.clinicalUpdates[0]?.id === entry.id) {
-    ctx.patient.updateNote = entry.note;
-    ctx.patient.time = entry.time;
+  const saved = store.updateClinicalUpdate(String(req.params.id ?? ''), entry.id, (target) => {
+    target.note = note || 'Document(s) clinique(s) joint(s).';
+    target.noteHtml = typeof body.noteHtml === 'string' && body.noteHtml ? sanitizeHtmlFallback(body.noteHtml) : undefined;
+    target.attachments = attachments;
+    if (!target.time.includes('modifié')) target.time = `${target.time} · modifié`;
+    if (ctx.patient.clinicalUpdates[0]?.id === target.id) {
+      ctx.patient.updateNote = target.note;
+      ctx.patient.time = target.time;
+    }
+  });
+  if (!saved) {
+    res.status(404).json({ error: 'Avis introuvable.' });
+    return;
   }
-  store.save();
-  res.json({ entry } satisfies ClinicalUpdateResponse);
+  res.json({ entry: saved } satisfies ClinicalUpdateResponse);
 }
 
 function handleDeleteUpdate(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
@@ -248,11 +244,7 @@ function handleDeleteUpdate(store: VenusStore, req: AuthenticatedRequest, res: R
   if (!owned) return;
   const { ctx, entry } = owned;
 
-  ctx.patient.clinicalUpdates = ctx.patient.clinicalUpdates.filter((u) => u.id !== entry.id);
-  const top = ctx.patient.clinicalUpdates[0];
-  ctx.patient.updateNote = top?.note ?? '';
-  ctx.patient.time = top?.time ?? '';
-  store.save();
+  store.deleteClinicalUpdate(String(req.params.id ?? ''), entry.id);
   res.json({ ok: true } satisfies OkResponse);
 }
 
@@ -274,9 +266,12 @@ function handleCreateLab(store: VenusStore, req: AuthenticatedRequest, res: Resp
     source: 'Manuel' as const,
     values
   };
-  ctx.patient.labs.push(lab);
-  store.save();
-  res.status(201).json({ lab } satisfies LabMutationResponse);
+  const saved = store.addLabEntry(String(req.params.id ?? ''), lab);
+  if (!saved) {
+    res.status(404).json({ error: 'Malade introuvable.' });
+    return;
+  }
+  res.status(201).json({ lab: saved } satisfies LabMutationResponse);
 }
 
 function resolveImagingModality(raw: unknown): ImagingModality | null {
@@ -315,9 +310,12 @@ function handleCreateImaging(store: VenusStore, req: AuthenticatedRequest, res: 
     findings: normalizeText(body.findings, conclusion),
     conclusion
   };
-  ctx.patient.imaging.unshift(report);
-  store.save();
-  res.status(201).json({ report } satisfies ImagingMutationResponse);
+  const saved = store.addImagingReport(String(req.params.id ?? ''), report);
+  if (!saved) {
+    res.status(404).json({ error: 'Malade introuvable.' });
+    return;
+  }
+  res.status(201).json({ report: saved } satisfies ImagingMutationResponse);
 }
 
 function handleCreateAlert(store: VenusStore, req: AuthenticatedRequest, res: Response): void {

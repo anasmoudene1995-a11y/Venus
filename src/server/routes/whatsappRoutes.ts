@@ -102,10 +102,10 @@ function handleGetWhatsApp(store: VenusStore, res: Response): void {
 }
 
 function handlePairWhatsApp(store: VenusStore, res: Response): void {
-  const wa = store.getWhatsAppState();
-  wa.connected = true;
-  wa.waStep = 'select_chats';
-  store.save();
+  const wa = store.updateWhatsApp((state) => {
+    state.connected = true;
+    state.waStep = 'select_chats';
+  });
   res.json(wa satisfies WhatsAppState);
 }
 
@@ -113,11 +113,11 @@ function handleUpdateDiscussions(store: VenusStore, req: AuthenticatedRequest, r
   const body = readBodyRecordOr400(req, res);
   if (!body) return;
   const selectedIds = new Set(Array.isArray(body.selectedIds) ? body.selectedIds.map(String) : []);
-  const wa = store.getWhatsAppState();
-  for (const d of wa.discussions) {
-    d.checked = selectedIds.has(d.id);
-  }
-  store.save();
+  const wa = store.updateWhatsApp((state) => {
+    for (const d of state.discussions) {
+      d.checked = selectedIds.has(d.id);
+    }
+  });
   res.json(wa satisfies WhatsAppState);
 }
 
@@ -127,40 +127,47 @@ function handleConfirmWhatsApp(store: VenusStore, req: AuthenticatedRequest, res
   const wa = store.getWhatsAppState();
   if (Array.isArray(body.selectedIds)) {
     const selected = new Set(body.selectedIds.map(String));
-    for (const d of wa.discussions) d.checked = selected.has(d.id);
-  }
-  if (!wa.discussions.some((d) => d.checked)) {
+    if (!wa.discussions.some((d) => selected.has(d.id))) {
+      res.status(400).json({ error: 'Sélectionnez au moins une discussion fournisseur de bilans.' });
+      return;
+    }
+  } else if (!wa.discussions.some((d) => d.checked)) {
     res.status(400).json({ error: 'Sélectionnez au moins une discussion fournisseur de bilans.' });
     return;
   }
-  wa.connected = true;
-  wa.waStep = 'ready';
-  store.save();
-  res.json(wa);
+  const updated = store.updateWhatsApp((state) => {
+    if (Array.isArray(body.selectedIds)) {
+      const selected = new Set(body.selectedIds.map(String));
+      for (const d of state.discussions) d.checked = selected.has(d.id);
+    }
+    state.connected = true;
+    state.waStep = 'ready';
+  });
+  res.json(updated);
 }
 
 function handleEditChats(store: VenusStore, res: Response): void {
-  const wa = store.getWhatsAppState();
-  if (wa.connected) wa.waStep = 'select_chats';
-  store.save();
+  const wa = store.updateWhatsApp((state) => {
+    if (state.connected) state.waStep = 'select_chats';
+  });
   res.json(wa);
 }
 
 function handleDisconnectWhatsApp(store: VenusStore, res: Response): void {
-  const wa = store.getWhatsAppState();
-  wa.connected = false;
-  wa.waStep = 'qr';
-  store.save();
+  const wa = store.updateWhatsApp((state) => {
+    state.connected = false;
+    state.waStep = 'qr';
+  });
   res.json(wa);
 }
 
 function handleSimulateWhatsApp(store: VenusStore, res: Response): void {
-  const wa = store.getWhatsAppState();
+  const queueSize = store.getWhatsAppState().queue.length;
   const rawExcerpt = 'LABORATOIRE CENTRAL\nPatient : Mme MOREAU Claire (USI Box 1)\nHb : 112 g/L\nK+ : 4,2 mmol/L\nCRP : 24 mg/L';
   const item: WhatsAppQueueItem = {
     id: `wa-sim-${randomUUID().slice(0, 8)}`,
     fileType: 'PDF',
-    filename: `Bilan_Moreau_Controle_${wa.queue.length + 1}.pdf`,
+    filename: `Bilan_Moreau_Controle_${queueSize + 1}.pdf`,
     sender: 'Discussion VENUS (+212 6 00 •• •• 88)',
     caption: 'Contrôle iono + NFS Box 1 USI',
     receivedAt: 'À l’instant',
@@ -179,9 +186,10 @@ function handleSimulateWhatsApp(store: VenusStore, res: Response): void {
     rawExcerpt,
     values: parseLabReportText(rawExcerpt)
   };
-  wa.queue.unshift(item);
-  store.save();
-  res.status(201).json({ item, whatsapp: wa } satisfies WhatsAppSimulateResponse);
+  const whatsapp = store.updateWhatsApp((state) => {
+    state.queue.unshift(item);
+  });
+  res.status(201).json({ item, whatsapp } satisfies WhatsAppSimulateResponse);
 }
 
 function handleValidateQueueItem(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
@@ -202,8 +210,7 @@ function handleValidateQueueItem(store: VenusStore, req: AuthenticatedRequest, r
     return;
   }
   const createNewMode = typeof body.createNewMode === 'boolean' ? body.createNewMode : item.createNewMode;
-  let targetServiceId = '';
-  let targetPatient: PatientRecord;
+  let outcome: { result: { serviceId: string; patient: PatientRecord }; whatsapp: WhatsAppState } | null = null;
 
   if (createNewMode) {
     const created = buildPatientFromWhatsAppItem(store, item, body, user.name, valuesObj);
@@ -211,42 +218,50 @@ function handleValidateQueueItem(store: VenusStore, req: AuthenticatedRequest, r
       res.status(400).json({ error: created.error });
       return;
     }
-    store.admitPatient(created.service, created.patient);
-    targetServiceId = created.service.id;
-    targetPatient = created.patient;
+    outcome = store.commitWhatsAppValidation(queueId, () => {
+      created.service.patients.unshift(created.patient);
+      return { serviceId: created.service.id, patient: created.patient };
+    });
   } else {
     const ctx = store.findPatientContext(String(body.matchedPatientId ?? item.matchedPatientId));
     if (!ctx) {
       res.status(400).json({ error: 'Sélectionnez un malade existant ou créez un nouveau malade.' });
       return;
     }
-    targetPatient = ctx.patient;
-    targetServiceId = ctx.service.id;
-    targetPatient.labs.push({ id: `lab-${randomUUID().slice(0, 8)}`, label: item.sampledLabel, source: 'WhatsApp', values: valuesObj });
-    targetPatient.time = 'À l’instant';
-    targetPatient.updateNote = `Nouveau bilan ${item.fileType} validé depuis WhatsApp.`;
     const critAlert = findCriticalAlertFromValues(valuesObj);
-    if (critAlert) {
-      targetPatient.alert = critAlert;
-      targetPatient.status = 'critique';
-    }
+    outcome = store.commitWhatsAppValidation(queueId, () => {
+      ctx.patient.labs.push({ id: `lab-${randomUUID().slice(0, 8)}`, label: item.sampledLabel, source: 'WhatsApp', values: valuesObj });
+      ctx.patient.time = 'À l’instant';
+      ctx.patient.updateNote = `Nouveau bilan ${item.fileType} validé depuis WhatsApp.`;
+      if (critAlert) {
+        ctx.patient.alert = critAlert;
+        ctx.patient.status = 'critique';
+      }
+      return { serviceId: ctx.service.id, patient: ctx.patient };
+    });
   }
 
-  wa.queue = wa.queue.filter((q) => q.id !== queueId);
-  store.save();
-  res.json({ serviceId: targetServiceId, patient: targetPatient, whatsapp: wa } satisfies WhatsAppValidateResponse);
+  if (!outcome) {
+    res.status(400).json({ error: 'Élément introuvable dans la file WhatsApp.' });
+    return;
+  }
+  res.json({
+    serviceId: outcome.result.serviceId,
+    patient: outcome.result.patient,
+    whatsapp: outcome.whatsapp
+  } satisfies WhatsAppValidateResponse);
 }
 
 function handleDeleteQueueItem(store: VenusStore, req: AuthenticatedRequest, res: Response): void {
   const queueId = String(req.params.id ?? '');
-  const wa = store.getWhatsAppState();
-  const exists = wa.queue.some((q) => q.id === queueId);
+  const exists = store.getWhatsAppState().queue.some((q) => q.id === queueId);
   if (!exists) {
     res.status(404).json({ error: 'Élément introuvable dans la file WhatsApp.' });
     return;
   }
-  wa.queue = wa.queue.filter((q) => q.id !== queueId);
-  store.save();
+  const wa = store.updateWhatsApp((state) => {
+    state.queue = state.queue.filter((q) => q.id !== queueId);
+  });
   res.json({ whatsapp: wa } satisfies WhatsAppRejectResponse);
 }
 
