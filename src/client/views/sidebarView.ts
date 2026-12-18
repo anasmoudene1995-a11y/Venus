@@ -111,7 +111,7 @@ function renderServiceNavItem(srv: ServiceDef): string {
   `;
 }
 
-function renderSidebarFooter(): string {
+function renderSidebarViewFooter(): string {
   const user = clientState.auth.currentUser;
   return `
     <div class="px-4 py-3 border-t space-y-2.5 text-xs" style="border-color: var(--sidebar-border);">
@@ -131,7 +131,7 @@ function renderSidebarFooter(): string {
   `;
 }
 
-export function renderSidebar(): string {
+export function renderSidebarView(): string {
   const { workspace, nav } = clientState;
   if (nav.sidebarCollapsed) {
     return renderCollapsedSidebar();
@@ -185,7 +185,7 @@ export function renderSidebar(): string {
         </button>
       </div>
 
-      ${renderSidebarFooter()}
+      ${renderSidebarViewFooter()}
     </aside>
   `;
 }

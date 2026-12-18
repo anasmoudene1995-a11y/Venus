@@ -124,7 +124,7 @@ function handleConfirmWhatsApp(store: VenusStore, req: AuthenticatedRequest, res
   res.json(updated);
 }
 
-function handleEditChats(store: VenusStore, res: Response): void {
+function handleReopenChatSelection(store: VenusStore, res: Response): void {
   const wa = store.updateWhatsApp((state) => {
     if (state.connected) state.waStep = 'select_chats';
   });
@@ -251,7 +251,7 @@ export function createWhatsAppRouter(store: VenusStore): Router {
   router.post('/pair', auth, withAuth((_req, res) => handlePairWhatsApp(store, res)));
   router.put('/discussions', auth, withAuth((req, res) => handleUpdateDiscussions(store, req, res)));
   router.post('/confirm', auth, withAuth((req, res) => handleConfirmWhatsApp(store, req, res)));
-  router.post('/edit-chats', auth, withAuth((_req, res) => handleEditChats(store, res)));
+  router.post('/reopen-chats', auth, withAuth((_req, res) => handleReopenChatSelection(store, res)));
   router.post('/disconnect', auth, withAuth((_req, res) => handleDisconnectWhatsApp(store, res)));
   router.post('/simulate', auth, withAuth((_req, res) => handleSimulateWhatsApp(store, res)));
   router.post('/queue/:id/validate', auth, withAuth((req, res, user) => handleValidateQueueItem(store, req, res, user)));

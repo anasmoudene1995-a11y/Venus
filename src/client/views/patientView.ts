@@ -8,7 +8,7 @@ import {
 } from '../../shared/labParams.js';
 import type { ClinicalUpdate, ImagingReport, LabEntry, PatientRecord, ServiceDef } from '../../shared/types.js';
 import { escapeHtml, statusLabel } from '../dom.js';
-import { clientState, getCurrentUserName } from '../state.js';
+import { clientState, getCurrentUserDisplayName } from '../state.js';
 
 const RICH_SWATCHES = [
   { cssVar: '--swatch-ink', label: 'Noir' },
@@ -19,7 +19,7 @@ const RICH_SWATCHES = [
 ] as const;
 
 function isEntryOwnedByCurrentUser(author: string): boolean {
-  return author.trim().toLowerCase() === getCurrentUserName().toLowerCase();
+  return author.trim().toLowerCase() === getCurrentUserDisplayName().toLowerCase();
 }
 
 function renderRichToolbar(): string {

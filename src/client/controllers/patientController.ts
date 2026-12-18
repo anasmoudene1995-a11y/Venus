@@ -1,17 +1,25 @@
 import { IMAGING_MODALITIES, PARAM_DEFS } from '../../shared/labParams.js';
-import type { AlertSeverity, ImagingModality, PatientStatus, SexCode } from '../../shared/types.js';
+import type { AlertSeverity, ClinicalUpdate, ImagingModality, PatientStatus, SexCode } from '../../shared/types.js';
 import { api } from '../api.js';
-import { escapeHtml, readFieldValue, readFileAsDataUrl, sanitizeRichHtml, setSelectOptions } from '../dom.js';
+import { readAttachmentFiles } from '../attachments.js';
+import { escapeHtml, readFieldValue, sanitizeRichHtml, setSelectOptions } from '../dom.js';
 import { execRichCommand, saveEditorSelection } from '../richEditor.js';
 import {
   clientState,
   getCurrentPatientContext,
-  getCurrentUserName,
   parseModalKind,
   type ActionHandler,
   type PatientTab
 } from '../state.js';
 import { refreshWorkspace, renderApp, renderModalRoot, showToast } from './renderController.js';
+
+function isOwnedUpdate(upd: ClinicalUpdate): boolean {
+  const user = clientState.auth.currentUser;
+  if (!user) return false;
+  return upd.authorId
+    ? upd.authorId === user.id
+    : upd.author.trim().toLowerCase() === user.name.trim().toLowerCase();
+}
 
 function parsePatientStatus(raw: string): PatientStatus {
   if (raw === 'critique' || raw === 'vigilance') return raw;
@@ -163,7 +171,7 @@ export const patientActions: Record<string, ActionHandler> = {
   'edit-update': (target) => {
     const ctx = getCurrentPatientContext();
     const upd = ctx?.patient.clinicalUpdates.find((u) => u.id === target.dataset.updateId);
-    if (!upd || upd.author.trim().toLowerCase() !== getCurrentUserName().toLowerCase()) return;
+    if (!upd || !isOwnedUpdate(upd)) return;
     clientState.clinical.editingUpdateId = upd.id;
     clientState.clinical.draftNoteHtml = upd.noteHtml || escapeHtml(upd.note).replace(/\n/g, '<br>');
     clientState.clinical.draftAttachments = upd.attachments.map((a) => ({ ...a }));
@@ -204,21 +212,11 @@ export function handleRoomServiceSelectChange(select: HTMLSelectElement): void {
 }
 
 export async function handleUpdateFilesSelected(input: HTMLInputElement): Promise<void> {
-  const files = Array.from(input.files ?? []);
-  for (const file of files) {
-    const lower = file.name.toLowerCase();
-    const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
-    const isImage = file.type.startsWith('image/');
-    if (!isPdf && !isImage) continue;
-    const dataUrl = await readFileAsDataUrl(file);
-    clientState.clinical.draftAttachments.push({
-      id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: file.name,
-      kind: lower.includes('ecg') ? 'ECG' : isPdf ? 'Document PDF' : 'Image clinique',
-      mime: file.type || (isPdf ? 'application/pdf' : 'image/png'),
-      dataUrl
-    });
-  }
+  const files = await readAttachmentFiles(Array.from(input.files ?? []), {
+    idPrefix: 'att',
+    classify: (lower, isPdf) => (lower.includes('ecg') ? 'ECG' : isPdf ? 'Document PDF' : 'Image clinique')
+  });
+  clientState.clinical.draftAttachments.push(...files);
   renderApp();
 }
 
@@ -272,9 +270,13 @@ export async function handleJournalComposerSubmit(): Promise<void> {
   const editor = document.getElementById('new-update-editor');
   const note = editor ? editor.innerText.trim() : '';
   const rawHtml = editor ? editor.innerHTML : '';
-  const author = readFieldValue('note-author-select');
+  const noteHtml = note ? sanitizeRichHtml(rawHtml) : '';
+  const attachments = clientState.clinical.draftAttachments;
+  const wasEditing = Boolean(clientState.clinical.editingUpdateId);
 
-  if (!author) {
+  // Author selection is only required when creating a new note; edits keep the stored author.
+  const author = wasEditing ? undefined : readFieldValue('note-author-select');
+  if (!wasEditing && !author) {
     clientState.clinical.draftNoteHtml = rawHtml;
     clientState.clinical.selectedNoteAuthor = '';
     clientState.clinical.noteAuthorError = 'Veuillez sélectionner votre identité dans la liste des médecins avant d’enregistrer votre avis.';
@@ -283,9 +285,6 @@ export async function handleJournalComposerSubmit(): Promise<void> {
     return;
   }
 
-  const noteHtml = note ? sanitizeRichHtml(rawHtml) : '';
-  const attachments = clientState.clinical.draftAttachments;
-  const wasEditing = Boolean(clientState.clinical.editingUpdateId);
   if (clientState.clinical.editingUpdateId) {
     await api.editClinicalUpdate(ctx.patient.id, clientState.clinical.editingUpdateId, {
       note,
@@ -295,7 +294,7 @@ export async function handleJournalComposerSubmit(): Promise<void> {
     clientState.clinical.editingUpdateId = null;
   } else {
     await api.createClinicalUpdate(ctx.patient.id, {
-      author,
+      author: author ?? '',
       note,
       noteHtml,
       attachments

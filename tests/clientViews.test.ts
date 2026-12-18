@@ -14,12 +14,12 @@ import {
 } from '../src/client/dom';
 import { clientState, getCurrentPatientContext, resetClientState } from '../src/client/state';
 import { renderHomeView } from '../src/client/views/homeView';
-import { renderLoginScreen } from '../src/client/views/loginView';
-import { renderModals } from '../src/client/views/modalsView';
+import { renderLoginView } from '../src/client/views/loginView';
+import { renderModalsView } from '../src/client/views/modalsView';
 import { renderPatientView } from '../src/client/views/patientView';
 import { renderArchivesView, renderSearchResultsView, renderServiceView } from '../src/client/views/serviceView';
-import { renderSidebar } from '../src/client/views/sidebarView';
-import { renderStaffMedicalView } from '../src/client/views/staffView';
+import { renderSidebarView } from '../src/client/views/sidebarView';
+import { renderStaffView } from '../src/client/views/staffView';
 import { renderWhatsAppView } from '../src/client/views/whatsappView';
 
 function seedClientStateFixture() {
@@ -54,17 +54,17 @@ test('client DOM helpers format badges, escape HTML, and sanitize fragments safe
 test('client views render login, home, sidebar, service, patient, whatsapp, staff, and modals cleanly', () => {
   seedClientStateFixture();
 
-  const loginHtml = renderLoginScreen();
+  const loginHtml = renderLoginView();
   assert.equal(loginHtml.includes('Venus 0.0.1'), true);
   assert.equal(loginHtml.includes('Accès rapide'), true);
 
   clientState.auth.authMode = 'register';
-  assert.equal(renderLoginScreen().includes('Créer un compte'), true);
+  assert.equal(renderLoginView().includes('Créer un compte'), true);
 
-  const sidebarExpanded = renderSidebar();
+  const sidebarExpanded = renderSidebarView();
   assert.equal(sidebarExpanded.includes('By Dr MOUDENE Anas'), true);
   clientState.nav.sidebarCollapsed = true;
-  assert.equal(renderSidebar().includes('Déplier la barre latérale'), true);
+  assert.equal(renderSidebarView().includes('Déplier la barre latérale'), true);
 
   const homeHtml = renderHomeView();
   assert.equal(homeHtml.includes('Bonjour Dr ANAS'), true);
@@ -92,13 +92,13 @@ test('client views render login, home, sidebar, service, patient, whatsapp, staf
   clientState.whatsapp.data.waStep = 'ready';
   assert.equal(renderWhatsAppView().includes('Valider et ajouter au dossier'), true);
 
-  assert.equal(renderStaffMedicalView().includes('Configurer votre clé API'), true);
+  assert.equal(renderStaffView().includes('Configurer votre clé API'), true);
   clientState.staff.config.configured = true;
   clientState.staff.config.hasApiKey = true;
-  assert.equal(renderStaffMedicalView().includes('Modifier l’agent'), true);
+  assert.equal(renderStaffView().includes('Modifier l’agent'), true);
 
   for (const modal of ['new_patient', 'new_alert', 'staff_prompt', 'new_lab', 'transfer', 'discharge', 'new_imaging'] as const) {
     clientState.ui.modal = modal;
-    assert.equal(renderModals().length > 0, true);
+    assert.equal(renderModalsView().length > 0, true);
   }
 });

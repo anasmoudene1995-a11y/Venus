@@ -169,7 +169,7 @@ function renderLoginForm(hasRemembered: boolean): string {
   `;
 }
 
-export function renderLoginScreen(): string {
+export function renderLoginView(): string {
   const { rememberedAccount, authMode } = clientState.auth;
   const hasRemembered = Boolean(rememberedAccount);
 

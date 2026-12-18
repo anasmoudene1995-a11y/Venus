@@ -570,7 +570,7 @@ export class VenusStore {
       .sort((a, b) => (a.severity === 'critique' ? 0 : 1) - (b.severity === 'critique' ? 0 : 1));
   }
 
-  public getUserStaffConfig(userId: string): { config: StaffAiConfig; systemPrompt: string } {
+  public getStaffAiSettings(userId: string): { config: StaffAiConfig; systemPrompt: string } {
     const rawCfg = this.db.staffAiByUser[userId] ?? defaultStaffAiConfig();
     const decryptedKey = rawCfg.apiKey ? decryptSecret(rawCfg.apiKey, this.masterKey) : '';
     if (rawCfg.apiKey && !decryptedKey) {
@@ -584,7 +584,7 @@ export class VenusStore {
   }
 
   public getSafeStaffConfig(userId: string): SafeStaffAiConfig {
-    const { config, systemPrompt } = this.getUserStaffConfig(userId);
+    const { config, systemPrompt } = this.getStaffAiSettings(userId);
     return {
       configured: config.configured && Boolean(config.apiKey),
       provider: config.provider,
@@ -598,7 +598,7 @@ export class VenusStore {
     };
   }
 
-  public saveUserStaffConfig(userId: string, config: StaffAiConfig, systemPrompt?: string): void {
+  public saveStaffAiSettings(userId: string, config: StaffAiConfig, systemPrompt?: string): void {
     const existingRaw = this.db.staffAiByUser[userId];
     const effectiveKey = config.apiKey
       ? encryptSecret(config.apiKey, this.masterKey)

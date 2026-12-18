@@ -9,6 +9,9 @@
 <body class="antialiased">
   <div id="app" class="min-h-screen"></div>
   <div id="modal-root"></div>
-  <script type="module" src="/app.js"></script>
+  <script type="module">
+    import { initClientApp } from '/app.js';
+    initClientApp();
+  </script>
 </body>
 </html>

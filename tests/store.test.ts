@@ -16,7 +16,7 @@ test('VenusStore manages users, sessions with TTL, alerts, and encrypted per-use
     assert.equal(store.findPatientContext('r1')?.service.id, 'reanimation');
     assert.equal(store.computeActiveAlerts().length > 0, true);
 
-    store.saveUserStaffConfig('doc-anas', {
+    store.saveStaffAiSettings('doc-anas', {
       configured: true,
       provider: 'deepseek',
       model: 'deepseek-reasoner',
@@ -124,11 +124,11 @@ test('VenusStore returns immutable read snapshots and normalizes invalid persist
     fs.writeFileSync(dbFile, JSON.stringify(raw), 'utf8');
 
     const reloaded = new VenusStore(tmpDir);
-    const config = reloaded.getUserStaffConfig('doc-anas').config;
+    const config = reloaded.getStaffAiSettings('doc-anas').config;
     assert.equal(config.provider, 'deepseek');
     assert.equal(config.configured, false);
     assert.equal(typeof config.model, 'string');
-    assert.equal(reloaded.getUserStaffConfig('doc-anas').systemPrompt, reloaded.getDefaultPrompt());
+    assert.equal(reloaded.getStaffAiSettings('doc-anas').systemPrompt, reloaded.getDefaultPrompt());
     const normalizedChats = reloaded.getUserStaffChats('doc-anas')['r1'];
     assert.equal(normalizedChats?.length, 1);
     assert.equal(normalizedChats?.[0]?.id, 'kept');

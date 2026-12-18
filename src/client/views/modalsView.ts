@@ -5,7 +5,7 @@ import {
   allPatientsFlat,
   clientState,
   getCurrentPatientContext,
-  getCurrentUserName,
+  getCurrentUserDisplayName,
   type ModalKind
 } from '../state.js';
 
@@ -169,7 +169,7 @@ function renderStaffPromptModal(): string {
   return renderFormModal({
     formId: 'modal-staff-prompt-form',
     title: 'Modifier l’agent IA &amp; Instructions — Staff Médical',
-    subtitle: `Compte : ${escapeHtml(getCurrentUserName())} · Fournisseur, modèle et clé API mémorisés individuellement`,
+    subtitle: `Compte : ${escapeHtml(getCurrentUserDisplayName())} · Fournisseur, modèle et clé API mémorisés individuellement`,
     maxWidth: 'max-w-3xl',
     extraFormClasses: 'max-h-[92vh] overflow-y-auto',
     submitLabel: 'Enregistrer',
@@ -310,7 +310,7 @@ const MODAL_RENDERERS: Record<Exclude<ModalKind, null>, () => string> = {
   new_imaging: renderNewImagingModal
 };
 
-export function renderModals(): string {
+export function renderModalsView(): string {
   const { modal } = clientState.ui;
   if (!modal) return '';
   return MODAL_RENDERERS[modal]?.() ?? '';

@@ -1,7 +1,8 @@
 import { AI_PROVIDERS, isStaffProviderId } from '../../shared/providers.js';
 import type { AttachmentItem, StaffProviderId } from '../../shared/types.js';
 import { ApiError, api } from '../api.js';
-import { escapeHtml, readFieldChecked, readFieldValue, readFileAsDataUrl, setSelectOptions } from '../dom.js';
+import { readAttachmentFiles } from '../attachments.js';
+import { escapeHtml, readFieldChecked, readFieldValue, setSelectOptions } from '../dom.js';
 import { clientState, type ActionHandler } from '../state.js';
 import { refreshWorkspace, renderApp, renderModalRoot, showToast } from './renderController.js';
 
@@ -201,22 +202,11 @@ export const staffChangeHandlers: Record<string, (target: HTMLElement) => Promis
 };
 
 export async function handleStaffFilesSelected(input: HTMLInputElement): Promise<void> {
-  const files = Array.from(input.files ?? []);
-  for (const file of files) {
-    const lower = file.name.toLowerCase();
-    const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
-    const isImage = file.type.startsWith('image/');
-    if (!isPdf && !isImage) continue;
-    const dataUrl = await readFileAsDataUrl(file);
-    const att: AttachmentItem = {
-      id: `staff-att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: file.name,
-      kind: isPdf ? 'PDF' : 'Image',
-      mime: file.type || (isPdf ? 'application/pdf' : 'image/png'),
-      dataUrl
-    };
-    clientState.staff.draftAttachments.push(att);
-  }
+  const files = await readAttachmentFiles(Array.from(input.files ?? []), {
+    idPrefix: 'staff-att',
+    classify: (_lower, isPdf) => (isPdf ? 'PDF' : 'Image')
+  });
+  clientState.staff.draftAttachments.push(...files);
   renderApp();
 }
 

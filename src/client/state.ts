@@ -9,6 +9,7 @@ import type {
   ServiceDef,
   StaffChatMessage,
   StaffProviderId,
+  WhatsAppQueueItem,
   WhatsAppState
 } from '../shared/types.js';
 
@@ -75,6 +76,8 @@ export interface WhatsAppViewState {
   data: WhatsAppState;
   selectedQueueId: string | null;
   showRawText: boolean;
+  /** Uncommitted edits keyed by queue item id; canonical queue data stays untouched until validation. */
+  drafts: Record<string, Partial<WhatsAppQueueItem>>;
 }
 
 export interface StaffViewState {
@@ -155,7 +158,8 @@ export function createInitialClientState(): ClientState {
         queue: []
       },
       selectedQueueId: null,
-      showRawText: false
+      showRawText: false,
+      drafts: {}
     },
     staff: {
       config: {
@@ -217,6 +221,15 @@ export function getCurrentPatientContext(): { service: ServiceDef; patient: Pati
   return allPatientsFlat().find((x) => x.patient.id === clientState.nav.selectedPatientId) ?? null;
 }
 
-export function getCurrentUserName(): string {
-  return (clientState.auth.currentUser?.name || 'Dr MOUDENE Anas').trim();
+/** Explicit display label; never falls back to a hardcoded clinician identity. */
+export function getCurrentUserDisplayName(): string {
+  return clientState.auth.currentUser?.name.trim() || 'Utilisateur VENUS';
+}
+
+/** Returns the selected queue item with uncommitted draft edits applied, without mutating canonical state. */
+export function getDisplayQueueItem(id: string | null = clientState.whatsapp.selectedQueueId): WhatsAppQueueItem | null {
+  const item = clientState.whatsapp.data.queue.find((q) => q.id === id) ?? clientState.whatsapp.data.queue[0];
+  if (!item) return null;
+  const draft = clientState.whatsapp.drafts[item.id];
+  return draft ? { ...item, ...draft } : item;
 }

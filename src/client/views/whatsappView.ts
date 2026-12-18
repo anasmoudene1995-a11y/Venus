@@ -1,6 +1,6 @@
 import type { WhatsAppQueueItem, WhatsAppState } from '../../shared/types.js';
 import { escapeHtml, flagBadgeHtml, renderBackHomeButton } from '../dom.js';
-import { allPatientsFlat, clientState } from '../state.js';
+import { allPatientsFlat, clientState, getDisplayQueueItem } from '../state.js';
 
 function isFinderCellDark(r: number, c: number): boolean {
   const lr = r >= 14 ? r - 14 : r;
@@ -209,7 +209,7 @@ export function renderWhatsAppView(): string {
   if (wa.waStep === 'qr') return renderQrStep(stepBar);
   if (wa.waStep === 'select_chats') return renderSelectChatsStep(stepBar, wa);
 
-  const item = wa.queue.find((q) => q.id === clientState.whatsapp.selectedQueueId) ?? wa.queue[0] ?? null;
+  const item = getDisplayQueueItem();
   const activeCount = wa.discussions.filter((d) => d.checked).length;
 
   const topControls = `
@@ -223,7 +223,7 @@ export function renderWhatsAppView(): string {
         <span class="rounded-full px-2.5 py-1 font-semibold" style="background-color: var(--card-subtle); color: var(--ink);">
           ${activeCount} discussion(s) surveillée(s)
         </span>
-        <button type="button" data-action="wa-edit-chats" class="rounded-xl border px-3 py-1.5 font-semibold cursor-pointer" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+        <button type="button" data-action="wa-reopen-chats" class="rounded-xl border px-3 py-1.5 font-semibold cursor-pointer" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
           Changer les discussions
         </button>
         <button type="button" data-action="wa-disconnect" class="rounded-xl border px-3 py-1.5 font-medium cursor-pointer text-red-700 hover:bg-red-50" style="background-color: var(--canvas-bg); border-color: var(--card-border);">

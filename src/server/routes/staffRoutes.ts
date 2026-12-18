@@ -24,8 +24,8 @@ import type { VenusStore } from '../store.js';
 
 function resolveSavedStaffPayload(
   body: Record<string, unknown>,
-  existing: ReturnType<VenusStore['getUserStaffConfig']>
-): { config: ReturnType<VenusStore['getUserStaffConfig']>['config']; prompt: string } | { error: string } {
+  existing: ReturnType<VenusStore['getStaffAiSettings']>
+): { config: ReturnType<VenusStore['getStaffAiSettings']>['config']; prompt: string } | { error: string } {
   const rawProv = body.provider;
   const provider: StaffProviderId = isStaffProviderId(rawProv) ? rawProv : existing.config.provider;
   const meta = AI_PROVIDERS[provider];
@@ -63,13 +63,13 @@ function handleGetConfig(store: VenusStore, res: Response, user: UserAccount): v
 function handleSaveConfig(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
   const body = readBodyRecordOr400(req, res);
   if (!body) return;
-  const existing = store.getUserStaffConfig(user.id);
+  const existing = store.getStaffAiSettings(user.id);
   const parsed = resolveSavedStaffPayload(body, existing);
   if ('error' in parsed) {
     res.status(400).json({ error: parsed.error });
     return;
   }
-  store.saveUserStaffConfig(user.id, parsed.config, parsed.prompt);
+  store.saveStaffAiSettings(user.id, parsed.config, parsed.prompt);
   res.json({ config: store.getSafeStaffConfig(user.id) });
 }
 
@@ -79,8 +79,8 @@ function handleClearKey(store: VenusStore, res: Response, user: UserAccount): vo
 }
 
 function handleResetPrompt(store: VenusStore, res: Response, user: UserAccount): void {
-  const current = store.getUserStaffConfig(user.id);
-  store.saveUserStaffConfig(user.id, current.config, store.getDefaultPrompt());
+  const current = store.getStaffAiSettings(user.id);
+  store.saveStaffAiSettings(user.id, current.config, store.getDefaultPrompt());
   res.json({ config: store.getSafeStaffConfig(user.id) });
 }
 
@@ -157,7 +157,7 @@ async function handleSendChat(store: VenusStore, req: AuthenticatedRequest, res:
 
   const priorHistory = store.getUserStaffChats(user.id)[patientId] ?? [];
   try {
-    const full = store.getUserStaffConfig(user.id);
+    const full = store.getStaffAiSettings(user.id);
     const aiMsg = await runStaffAiTurn({
       cfg: full.config,
       systemPrompt: full.systemPrompt,

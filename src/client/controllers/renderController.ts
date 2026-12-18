@@ -2,12 +2,12 @@ import { api } from '../api.js';
 import { escapeHtml, mountHtml } from '../dom.js';
 import { clientState, getCurrentPatientContext, resetClientState } from '../state.js';
 import { renderHomeView } from '../views/homeView.js';
-import { renderLoginScreen } from '../views/loginView.js';
-import { renderModals } from '../views/modalsView.js';
+import { renderLoginView } from '../views/loginView.js';
+import { renderModalsView } from '../views/modalsView.js';
 import { renderPatientView } from '../views/patientView.js';
 import { renderArchivesView, renderSearchResultsView, renderServiceView } from '../views/serviceView.js';
-import { renderSidebar } from '../views/sidebarView.js';
-import { renderStaffMedicalView } from '../views/staffView.js';
+import { renderSidebarView } from '../views/sidebarView.js';
+import { renderStaffView } from '../views/staffView.js';
 import { renderWhatsAppView } from '../views/whatsappView.js';
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -16,7 +16,7 @@ export function renderModalRoot(): void {
   if (typeof document === 'undefined') return;
   const root = document.getElementById('modal-root');
   if (!root) return;
-  mountHtml(root, renderModals());
+  mountHtml(root, renderModalsView());
 }
 
 function renderMainContent(): string {
@@ -26,7 +26,7 @@ function renderMainContent(): string {
     : '';
 
   if (nav.view === 'whatsapp') return `<div class="space-y-4">${toastHtml}${renderWhatsAppView()}</div>`;
-  if (nav.view === 'staff') return `<div class="space-y-4">${toastHtml}${renderStaffMedicalView()}</div>`;
+  if (nav.view === 'staff') return `<div class="space-y-4">${toastHtml}${renderStaffView()}</div>`;
   if (nav.view === 'archives') return `<div class="space-y-5">${toastHtml}${renderArchivesView()}</div>`;
 
   if (nav.view === 'patient') {
@@ -56,14 +56,14 @@ export function renderApp(): void {
   if (!app) return;
 
   if (!clientState.auth.authenticated) {
-    mountHtml(app, renderLoginScreen());
+    mountHtml(app, renderLoginView());
     renderModalRoot();
     return;
   }
 
   mountHtml(app, `
     <div class="min-h-screen flex flex-col md:flex-row">
-      ${renderSidebar()}
+      ${renderSidebarView()}
       <div class="flex-1 min-w-0 flex flex-col">
         <main class="flex-1 p-5 md:p-7 max-w-7xl w-full mx-auto pb-24">${renderMainContent()}</main>
       </div>

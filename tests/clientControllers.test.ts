@@ -14,7 +14,8 @@ import { whatsappActions } from '../src/client/controllers/whatsappController';
 import { mountHtml, sanitizeRichHtml } from '../src/client/dom';
 import { ACTION_HANDLERS } from '../src/client/main';
 import { saveEditorSelection } from '../src/client/richEditor';
-import { clientState, parseModalKind, resetClientState } from '../src/client/state';
+import { clientState, getDisplayQueueItem, parseModalKind, resetClientState } from '../src/client/state';
+import type { WhatsAppQueueItem } from '../src/shared/types';
 import { createInitialDatabase } from '../src/server/seed';
 
 test('client controllers wire all action handlers cleanly and update state on navigation events', async () => {
@@ -51,6 +52,41 @@ test('client controllers wire all action handlers cleanly and update state on na
   } finally {
     (globalThis as { document?: unknown }).document = origDoc;
   }
+});
+
+test('WhatsApp draft overlay keeps canonical queue data immutable', () => {
+  resetClientState();
+  const item: WhatsAppQueueItem = {
+    id: 'wa-test',
+    fileType: 'PDF',
+    filename: 'bilan.pdf',
+    sender: 'test',
+    caption: '',
+    receivedAt: 'À l’instant',
+    sampledLabel: 'test',
+    detectedName: 'TEST',
+    matchedServiceId: null,
+    matchedPatientId: '',
+    createNewMode: false,
+    newLastName: 'CANON',
+    newFirstName: 'Patient',
+    newSex: 'H',
+    newAge: '40',
+    newServiceId: 'reanimation',
+    newBed: 'Box 1',
+    newDx: '',
+    rawExcerpt: '',
+    values: []
+  };
+  clientState.whatsapp.data.queue.push(item);
+  clientState.whatsapp.selectedQueueId = item.id;
+  clientState.whatsapp.drafts[item.id] = { createNewMode: true, newLastName: 'DRAFT' };
+
+  const display = getDisplayQueueItem();
+  assert.equal(display?.createNewMode, true);
+  assert.equal(display?.newLastName, 'DRAFT');
+  assert.equal(item.createNewMode, false);
+  assert.equal(item.newLastName, 'CANON');
 });
 
 test('client api enforces JSON parsing on 200 OK, triggers 401 unauthorized handler, and preserves 502 messages', async () => {

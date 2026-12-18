@@ -2,7 +2,7 @@ import { formatLabValue, getValueFlag, PARAM_MAP } from '../../shared/labParams.
 import { AI_PROVIDERS, AI_PROVIDER_LIST, getActiveModelLabel } from '../../shared/providers.js';
 import type { AttachmentItem, PatientRecord, ServiceDef, StaffChatMessage } from '../../shared/types.js';
 import { escapeHtml, formatStaffRichMessage, renderBackHomeButton, statusLabel, statusPillClasses } from '../dom.js';
-import { allPatientsFlat, clientState, getCurrentUserName } from '../state.js';
+import { allPatientsFlat, clientState, getCurrentUserDisplayName } from '../state.js';
 
 function renderSetupModelFields(prov: keyof typeof AI_PROVIDERS, currentModel: string, isPreset: boolean, customBaseUrl: string): string {
   const meta = AI_PROVIDERS[prov];
@@ -57,7 +57,7 @@ function renderStaffSetupGate(): string {
       <form id="staff-setup-form" class="rounded-2xl border p-6 md:p-7 max-w-2xl mx-auto space-y-5 shadow-sm" style="background-color: var(--card-bg); border-color: var(--card-border);">
         <div class="space-y-1.5">
           <div class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style="background-color: var(--card-subtle); color: #3C5C37;">
-            Compte : ${escapeHtml(getCurrentUserName())} — fournisseur et clé mémorisés individuellement pour vos prochaines connexions
+            Compte : ${escapeHtml(getCurrentUserDisplayName())} — fournisseur et clé mémorisés individuellement pour vos prochaines connexions
           </div>
           <h2 class="text-lg font-bold tracking-tight">Configurer votre clé API avant d’utiliser l’agent IA</h2>
           <p class="text-xs" style="color: var(--ink-muted);">
@@ -180,7 +180,7 @@ function renderChatMessageBubble(m: StaffChatMessage, hasSelectedPatient: boolea
     <div class="flex ${isUser ? 'justify-end' : 'justify-start'}">
       <div class="max-w-[88%] rounded-2xl px-4 py-3 text-xs space-y-1.5 border" style="background-color: ${isUser ? '#3C5C37' : 'var(--card-bg)'}; border-color: ${isUser ? '#3C5C37' : 'var(--card-border)'}; color: ${isUser ? '#F4EFE6' : 'var(--ink)'};">
         <div class="flex items-center justify-between gap-3 text-[11px] opacity-80 font-semibold">
-          <span>${isUser ? escapeHtml(getCurrentUserName()) : 'Agent IA · Staff Médical'}</span>
+          <span>${isUser ? escapeHtml(getCurrentUserDisplayName()) : 'Agent IA · Staff Médical'}</span>
           <span>${escapeHtml(m.time)}</span>
         </div>
         <div class="whitespace-pre-line leading-relaxed">${isUser ? escapeHtml(m.text) : formatStaffRichMessage(m.text)}</div>
@@ -227,7 +227,7 @@ function renderStaffComposer(): string {
   `;
 }
 
-export function renderStaffMedicalView(): string {
+export function renderStaffView(): string {
   const { staff, workspace } = clientState;
   if (!staff.config.configured || !staff.config.hasApiKey) {
     return renderStaffSetupGate();

@@ -156,7 +156,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ selectedIds })
     }),
-  editWhatsAppChats: () => requestJson<WhatsAppState>('/api/whatsapp/edit-chats', { method: 'POST', body: '{}' }),
+  reopenWhatsAppChatSelection: () => requestJson<WhatsAppState>('/api/whatsapp/reopen-chats', { method: 'POST', body: '{}' }),
   disconnectWhatsApp: () => requestJson<WhatsAppState>('/api/whatsapp/disconnect', { method: 'POST', body: '{}' }),
   simulateWhatsApp: () => requestJson<WhatsAppSimulateResponse>('/api/whatsapp/simulate', { method: 'POST', body: '{}' }),
   validateWhatsAppItem: (queueId: string, payload: ValidateWhatsAppPayload) =>

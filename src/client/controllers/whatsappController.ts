@@ -1,12 +1,11 @@
 import type { SexCode, WhatsAppQueueItem } from '../../shared/types.js';
 import { api } from '../api.js';
 import { escapeHtml } from '../dom.js';
-import { clientState, type ActionHandler } from '../state.js';
+import { clientState, getDisplayQueueItem, type ActionHandler } from '../state.js';
 import { refreshWorkspace, renderApp, showToast } from './renderController.js';
 
 function getCurrentQueueItem(): WhatsAppQueueItem | undefined {
-  const { data, selectedQueueId } = clientState.whatsapp;
-  return data.queue.find((q) => q.id === selectedQueueId) ?? data.queue[0];
+  return getDisplayQueueItem() ?? undefined;
 }
 
 const WHATSAPP_NEW_TEXT_FIELDS = [
@@ -23,22 +22,33 @@ function readElementValue(id: string): string | undefined {
   return el ? el.value : undefined;
 }
 
-function syncDraftNewPatientFields(item: WhatsAppQueueItem): void {
-  for (const [id, key] of WHATSAPP_NEW_TEXT_FIELDS) {
-    const val = readElementValue(id);
-    if (val !== undefined) item[key] = val;
+/** Reads form inputs into a draft patch; the canonical queue item is never mutated here. */
+function readDraftPatch(item: WhatsAppQueueItem): Partial<WhatsAppQueueItem> {
+  const patch: Partial<WhatsAppQueueItem> = {};
+  if (typeof document === 'undefined') return patch;
+  patch.values = item.values.map((v, idx) => {
+    const inp = document.querySelector<HTMLInputElement>(`input[data-wa-val-idx="${idx}"]`);
+    return { ...v, value: inp ? inp.value : v.value };
+  });
+  if (item.createNewMode) {
+    const fields: Record<string, unknown> = {};
+    for (const [id, key] of WHATSAPP_NEW_TEXT_FIELDS) {
+      const val = readElementValue(id);
+      if (val !== undefined) fields[key] = val;
+    }
+    const sex = readElementValue('wa-new-sex');
+    if (sex === 'H' || sex === 'F') fields.newSex = sex;
+    Object.assign(patch, fields);
   }
-  const sex = readElementValue('wa-new-sex');
-  if (sex === 'H' || sex === 'F') item.newSex = sex;
+  return patch;
 }
 
 function syncDraftWhatsAppInputs(item: WhatsAppQueueItem | undefined): void {
-  if (!item || typeof document === 'undefined') return;
-  item.values.forEach((v, idx) => {
-    const inp = document.querySelector<HTMLInputElement>(`input[data-wa-val-idx="${idx}"]`);
-    if (inp) v.value = inp.value;
-  });
-  if (item.createNewMode) syncDraftNewPatientFields(item);
+  if (!item) return;
+  clientState.whatsapp.drafts[item.id] = {
+    ...(clientState.whatsapp.drafts[item.id] ?? {}),
+    ...readDraftPatch(item)
+  };
 }
 
 export const whatsappActions: Record<string, ActionHandler> = {
@@ -55,8 +65,8 @@ export const whatsappActions: Record<string, ActionHandler> = {
     clientState.whatsapp.data = await api.confirmWhatsApp(selectedIds);
     showToast(`WhatsApp connecté en permanence · ${selectedIds.length} discussion(s) surveillée(s).`);
   },
-  'wa-edit-chats': async () => {
-    clientState.whatsapp.data = await api.editWhatsAppChats();
+  'wa-reopen-chats': async () => {
+    clientState.whatsapp.data = await api.reopenWhatsAppChatSelection();
     renderApp();
   },
   'wa-disconnect': async () => {
@@ -91,10 +101,11 @@ export const whatsappActions: Record<string, ActionHandler> = {
   },
   'wa-validate': async (target) => {
     const qId = target.dataset.queueId;
-    const item = clientState.whatsapp.data.queue.find((q) => q.id === qId);
-    if (!qId || !item) return;
+    if (!qId || !clientState.whatsapp.data.queue.some((q) => q.id === qId)) return;
 
-    syncDraftWhatsAppInputs(item);
+    syncDraftWhatsAppInputs(getDisplayQueueItem(qId) ?? undefined);
+    const item = getDisplayQueueItem(qId);
+    if (!item) return;
     const res = await api.validateWhatsAppItem(qId, {
       createNewMode: item.createNewMode,
       matchedPatientId: item.matchedPatientId,
@@ -108,6 +119,7 @@ export const whatsappActions: Record<string, ActionHandler> = {
       values: item.values.map((v) => ({ code: v.code, value: v.value }))
     });
 
+    delete clientState.whatsapp.drafts[qId];
     await refreshWorkspace();
     const actionLink = `<button type="button" data-action="select-patient" data-service-id="${escapeHtml(res.serviceId)}" data-patient-id="${escapeHtml(res.patient.id)}" data-tab="labs" class="ml-2 underline font-bold cursor-pointer">Ouvrir sa fiche →</button>`;
     showToast(`Bilan enregistré dans le dossier de ${res.patient.name}.`, actionLink);
@@ -141,8 +153,11 @@ export function handleWhatsAppMatchChange(select: HTMLSelectElement): void {
   if (!item) return;
   syncDraftWhatsAppInputs(item);
   const val = select.value;
-  item.createNewMode = val === '__new__';
-  item.matchedPatientId = val === '__new__' ? '' : val;
+  clientState.whatsapp.drafts[item.id] = {
+    ...(clientState.whatsapp.drafts[item.id] ?? {}),
+    createNewMode: val === '__new__',
+    matchedPatientId: val === '__new__' ? '' : val
+  };
   renderApp();
 }
 
@@ -150,8 +165,11 @@ export function handleWhatsAppServiceChange(select: HTMLSelectElement): void {
   const item = getCurrentQueueItem();
   if (!item) return;
   syncDraftWhatsAppInputs(item);
-  item.newServiceId = select.value;
-  const srv = clientState.workspace.services.find((s) => s.id === item.newServiceId);
-  if (srv && srv.rooms[0]) item.newBed = srv.rooms[0];
+  const srv = clientState.workspace.services.find((s) => s.id === select.value);
+  clientState.whatsapp.drafts[item.id] = {
+    ...(clientState.whatsapp.drafts[item.id] ?? {}),
+    newServiceId: select.value,
+    ...(srv?.rooms[0] ? { newBed: srv.rooms[0] } : {})
+  };
   renderApp();
 }

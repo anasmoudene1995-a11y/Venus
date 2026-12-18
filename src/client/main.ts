@@ -178,11 +178,8 @@ export function registerDomListeners(doc: Document): void {
   doc.addEventListener('submit', handleSubmit);
 }
 
+/** Called explicitly by the browser entrypoint in index.html — no side effects on import. */
 export function initClientApp(): void {
   registerDomListeners(document);
   void bootstrap();
-}
-
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  initClientApp();
 }
