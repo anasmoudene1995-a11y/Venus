@@ -1,8 +1,6 @@
 import { api } from '../api.js';
-import { clientState } from '../state.js';
+import { clientState, type ActionHandler } from '../state.js';
 import { refreshWorkspace, renderApp, showToast } from './renderController.js';
-
-export type ActionHandler = (target: HTMLElement) => Promise<void> | void;
 
 async function handleLockOrLogout(isLock: boolean): Promise<void> {
   if (isLock) await api.lockSession();
@@ -25,8 +23,8 @@ export const authActions: Record<string, ActionHandler> = {
     renderApp();
   },
   'auth-mode': (target) => {
-    const mode = target.dataset.mode as 'quick' | 'login' | 'register';
-    clientState.auth.authMode = mode;
+    const mode = target.dataset.mode;
+    clientState.auth.authMode = mode === 'quick' || mode === 'register' ? mode : 'login';
     clientState.auth.loginNotice = '';
     renderApp();
   },

@@ -11,7 +11,7 @@ import { createStaffRouter } from '../src/server/routes/staffRoutes';
 import { createWhatsAppRouter } from '../src/server/routes/whatsappRoutes';
 import { VenusStore } from '../src/server/store';
 
-test('VENUS routers handle patient admission, labs, imaging, transfer, discharge, alerts, WhatsApp, and Staff AI', async () => {
+test('VENUS routers handle CRUD, negative validation/auth branches, neonatal age 0, and WhatsApp creation', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'venus-routes-'));
   const store = new VenusStore(tmpDir);
   const app = express();
@@ -42,25 +42,42 @@ test('VENUS routers handle patient admission, labs, imaging, transfer, discharge
       return { status: res.status, data: (await res.json()) as T };
     };
 
-    const created = await callJson<{ serviceId: string; patient: { id: string; name: string } }>('POST', '/api/patients', {
+    // Duplicate registration must reject with 409 Conflict instead of overwriting Dr MOUDENE Anas
+    const dupReg = await callJson<{ error: string }>('POST', '/api/auth/register', {
+      name: 'Autre Nom',
+      role: 'Médecin',
+      username: 'Dr MOUDENE Anas',
+      password: 'hacked'
+    });
+    assert.equal(dupReg.status, 409);
+
+    // Neonatal patient with age 0 preserves 0 instead of defaulting to 50
+    const created = await callJson<{ serviceId: string; patient: { id: string; age: number } }>('POST', '/api/patients', {
       lastName: 'ZIANI',
       firstName: 'Yassine',
       sex: 'H',
-      age: 44,
+      age: 0,
       status: 'vigilance',
-      serviceId: 'urgences',
-      bed: 'Salle 1',
-      dx: 'Trauma crânien léger'
+      serviceId: 'maternite',
+      bed: 'Chambre 1',
+      dx: 'Surveillance néonatale'
     });
     assert.equal(created.status, 201);
+    assert.equal(created.data.patient.age, 0);
     const pid = created.data.patient.id;
 
+    // Invalid lab payload -> 400; valid lab -> 201
+    const badLab = await callJson('POST', `/api/patients/${pid}/labs`, { values: { hb: 'abc' } });
+    assert.equal(badLab.status, 400);
     const labRes = await callJson<{ lab: { id: string } }>('POST', `/api/patients/${pid}/labs`, {
       label: '17/12 18h00',
       values: { hb: 13.1, k: 4.2 }
     });
     assert.equal(labRes.status, 201);
 
+    // Invalid imaging modality -> 400; valid -> 201
+    const badImg = await callJson('POST', `/api/patients/${pid}/imaging`, { modality: 'Inconnue', title: 'Test', conclusion: 'OK' });
+    assert.equal(badImg.status, 400);
     const imgRes = await callJson<{ report: { id: string } }>('POST', `/api/patients/${pid}/imaging`, {
       modality: 'TDM / Scanner',
       title: 'TDM cérébrale',
@@ -88,12 +105,38 @@ test('VENUS routers handle patient admission, labs, imaging, transfer, discharge
     });
     assert.equal(disRes.status, 200);
 
+    // WhatsApp createNewMode allows changing sex 'F' -> 'H' and computes alert from edited values
+    const valNewWa = await callJson<{ serviceId: string; patient: { sex: string; status: string; alert: string | null } }>(
+      'POST',
+      '/api/whatsapp/queue/wa-2/validate',
+      {
+        createNewMode: true,
+        newSex: 'H',
+        newLastName: 'TEST',
+        newFirstName: 'Patient',
+        values: [{ code: 'k', value: '6.4' }]
+      }
+    );
+    assert.equal(valNewWa.status, 200);
+    assert.equal(valNewWa.data.patient.sex, 'H');
+    assert.equal(valNewWa.data.patient.status, 'critique');
+    assert.equal(valNewWa.data.patient.alert?.includes('6,4'), true);
+
+    const delMissingWa = await callJson('DELETE', '/api/whatsapp/queue/nonexistent');
+    assert.equal(delMissingWa.status, 404);
+
     const simWa = await callJson<{ item: { id: string } }>('POST', '/api/whatsapp/simulate', {});
     assert.equal(simWa.status, 201);
     const valWa = await callJson<{ serviceId: string }>('POST', `/api/whatsapp/queue/${simWa.data.item.id}/validate`, {});
     assert.equal(valWa.status, 200);
 
+    // Unknown patient in Staff AI returns 404 JSON; empty system prompt returns 400
     await callJson('PUT', '/api/staff/config', { provider: 'deepseek', model: 'deepseek-reasoner', apiKey: 'demo', anonymize: true });
+    const badPrompt = await callJson('PUT', '/api/staff/config', { systemPrompt: '   ' });
+    assert.equal(badPrompt.status, 400);
+    const missingChat = await callJson('GET', '/api/staff/chat/unknown-patient');
+    assert.equal(missingChat.status, 404);
+
     const chatRes = await callJson<{ messages: Array<{ id: string; role: string }> }>('POST', '/api/staff/chat/r1', {
       message: 'Quel est le point prioritaire ?'
     });

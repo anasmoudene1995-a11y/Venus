@@ -30,7 +30,7 @@ export function verifyPassword(password: string, stored: string): boolean {
   return timingSafeEqual(expected, actual);
 }
 
-/** Loads or creates the local 32-byte AES-256-GCM master key in dataDir. */
+/** Loads or creates the local 32-byte AES-256-GCM master key in dataDir, backing up corrupt files first. */
 export function ensureMasterKey(dataDir: string): Buffer {
   fs.mkdirSync(dataDir, { recursive: true });
   const keyPath = path.join(dataDir, KEY_FILE_NAME);
@@ -38,6 +38,8 @@ export function ensureMasterKey(dataDir: string): Buffer {
     const raw = fs.readFileSync(keyPath, 'utf8').trim();
     const buf = Buffer.from(raw, 'hex');
     if (buf.length === 32) return buf;
+    const backupPath = `${keyPath}.corrupt.${Date.now()}`;
+    fs.renameSync(keyPath, backupPath);
   }
   const created = randomBytes(32);
   fs.writeFileSync(keyPath, created.toString('hex'), { encoding: 'utf8', mode: 0o600 });

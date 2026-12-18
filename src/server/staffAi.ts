@@ -9,7 +9,7 @@ import type {
   StaffChatMessage
 } from '../shared/types.js';
 
-function sanitizePatientContext(service: ServiceDef, patient: PatientRecord, anonymize: boolean): string {
+export function formatPatientPromptContext(service: ServiceDef, patient: PatientRecord, anonymize: boolean): string {
   const displayName = anonymize ? `Patient #${patient.id.toUpperCase()}` : patient.name;
   const labsSummary = patient.labs
     .map((lab) => {
@@ -49,6 +49,25 @@ function sanitizePatientContext(service: ServiceDef, patient: PatientRecord, ano
     .join('\n\n');
 }
 
+function buildCriticalHyperkalemiaAdvice(
+  vals: Record<string, number>,
+  patient: PatientRecord,
+  attLine: string
+): string {
+  return (
+    `**Alertes / Urgences immédiates (Red Flags) :**\n` +
+    `• **Hyperkaliémie menaçante à ${formatLabValue('k', vals.k)} mmol/L**${vals.creat ? ` associée à une **insuffisance rénale (Créat ${formatLabValue('creat', vals.creat)} µmol/L)**` : ''} : risque rythmique ventriculaire immédiat.\n\n` +
+    `**Analyse du Staff :**\n${attLine}` +
+    `• **Contexte :** ${patient.dx}${vals.crp ? ` (CRP ${formatLabValue('crp', vals.crp)} mg/L` : ''}${vals.lactates ? `, lactates ${formatLabValue('lactates', vals.lactates)} mmol/L)` : ''}.\n\n` +
+    `**Conduite à tenir proposée (Actionnable) :**\n` +
+    `• **Bilan / Monitorage :** Scope continu + ECG 12 dérivations, K+ et gazométrie à H1–H2, diurèse horaire (objectif ≥ 0,5 mL/kg/h).\n` +
+    `• **Stratégie thérapeutique :** Gluconate de Calcium 10 % 1 g IVL sur 3–5 min ; Insuline rapide 10 UI dans G30 % 250 mL IV (glycémie horaire) ; arrêt de tout apport potassique.\n` +
+    `• **Alternatives :** Épuration extrarénale (EER) en urgence si K+ réfractaire ≥ 6,0 mmol/L ou anurie/acidose sévère.\n\n` +
+    `**Références clés :**\n• **SRLF / SFAR** & **KDIGO AKI** ; **Surviving Sepsis Campaign (2021)**.\n\n` +
+    `**Données manquantes :**\n• Diurèse des dernières 6 heures et aspect du tracé ECG post-Gluconate ?`
+  );
+}
+
 function buildSimulatedEbmReply(
   service: ServiceDef,
   patient: PatientRecord,
@@ -81,19 +100,8 @@ function buildSimulatedEbmReply(
     );
   }
 
-  if (patient.id === 'r1') {
-    return (
-      `**Alertes / Urgences immédiates (Red Flags) :**\n` +
-      `• **Hyperkaliémie menaçante à ${formatLabValue('k', vals.k)} mmol/L** associée à une **insuffisance rénale aiguë (Créat ${formatLabValue('creat', vals.creat)} µmol/L)** : risque rythmique ventriculaire immédiat.\n\n` +
-      `**Analyse du Staff :**\n${attLine}` +
-      `• **Cinétique :** Choc septique pulmonaire en amélioration inflammatoire (CRP 245 → ${formatLabValue('crp', vals.crp)} mg/L, lactates 3,9 → ${formatLabValue('lactates', vals.lactates)} mmol/L) mais majoration de la kaliémie (4,3 → 6,3 mmol/L).\n\n` +
-      `**Conduite à tenir proposée (Actionnable) :**\n` +
-      `• **Bilan / Monitorage :** Scope continu + ECG 12 dérivations, K+ et gazométrie à H1–H2, diurèse horaire (objectif ≥ 0,5 mL/kg/h).\n` +
-      `• **Stratégie thérapeutique :** Gluconate de Calcium 10 % 1 g IVL sur 3–5 min ; Insuline rapide 10 UI dans G30 % 250 mL IV (glycémie horaire) ; arrêt de tout apport potassique.\n` +
-      `• **Alternatives :** Épuration extrarénale (EER) en urgence si K+ réfractaire ≥ 6,0 mmol/L ou anurie/acidose sévère.\n\n` +
-      `**Références clés :**\n• **SRLF / SFAR** & **KDIGO AKI** ; **Surviving Sepsis Campaign (2021)** (PAM ≥ 65 mmHg).\n\n` +
-      `**Données manquantes :**\n• Diurèse des dernières 6 heures ?\n• Régression des ondes T amples sur l’ECG post-Gluconate ?`
-    );
+  if (getValueFlag('k', vals.k) === 'critical_high') {
+    return buildCriticalHyperkalemiaAdvice(vals, patient, attLine);
   }
 
   const abnormals = latest
@@ -170,19 +178,26 @@ async function callGeminiChat(
   apiKey: string,
   model: string,
   systemPrompt: string,
-  promptText: string,
+  historyTurns: ChatTurn[],
+  userPayload: string,
   attachments: AttachmentItem[]
 ): Promise<string> {
   const baseUrl = AI_PROVIDERS.gemini.baseUrl.replace(/\/+$/, '');
   const url = `${baseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const parts = buildGeminiParts(promptText, attachments);
+  const contents = [
+    ...historyTurns.map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.content }]
+    })),
+    { role: 'user', parts: buildGeminiParts(userPayload, attachments) }
+  ];
 
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       system_instruction: { parts: [{ text: systemPrompt }] },
-      contents: [{ role: 'user', parts }]
+      contents
     })
   });
   if (!response.ok) {
@@ -256,7 +271,7 @@ export async function runStaffAiTurn(params: RunStaffAiParams): Promise<StaffCha
   }
 
   const contextBlock = service && patient
-    ? sanitizePatientContext(service, patient, cfg.anonymize)
+    ? formatPatientPromptContext(service, patient, cfg.anonymize)
     : allServices
         .flatMap((s) => s.patients.map((p) => `- ${cfg.anonymize ? `Patient #${p.id.toUpperCase()}` : p.name} (${s.name} · ${p.bed}) : ${p.dx}${p.alert ? ` | Alerte: ${p.alert}` : ''}`))
         .join('\n');
@@ -266,15 +281,15 @@ export async function runStaffAiTurn(params: RunStaffAiParams): Promise<StaffCha
     : '';
   const userPayload = `CONTEXTE DOSSIER :\n${contextBlock}${attachmentNote}\n\nQUESTION DU CLINICIEN :\n${question}`;
 
-  const mappedHistory: Array<{ role: 'user' | 'assistant'; content: string }> = history.slice(-6).map((m) => ({
+  const historyTurns: ChatTurn[] = history.slice(-6).map((m) => ({
     role: m.role === 'user' ? 'user' : 'assistant',
     content: m.text
   }));
-  mappedHistory.push({ role: 'user', content: userPayload });
+  const mappedHistory: ChatTurn[] = [...historyTurns, { role: 'user', content: userPayload }];
 
   let replyText: string;
   if (cfg.provider === 'gemini') {
-    replyText = await callGeminiChat(cfg.apiKey, modelName, systemPrompt, userPayload, attachments);
+    replyText = await callGeminiChat(cfg.apiKey, modelName, systemPrompt, historyTurns, userPayload, attachments);
   } else if (cfg.provider === 'anthropic') {
     replyText = await callAnthropicChat(cfg.apiKey, modelName, systemPrompt, mappedHistory);
   } else {

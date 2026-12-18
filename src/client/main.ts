@@ -1,10 +1,5 @@
-import { api } from './api.js';
-import {
-  authActions,
-  handleLoginSubmit,
-  handleRegisterSubmit,
-  type ActionHandler
-} from './controllers/authController.js';
+import { api, setUnauthorizedHandler } from './api.js';
+import { authActions, handleLoginSubmit, handleRegisterSubmit } from './controllers/authController.js';
 import {
   handleDischargeSubmit,
   handleJournalComposerSubmit,
@@ -17,8 +12,13 @@ import {
   handleUpdateFilesSelected,
   patientActions
 } from './controllers/patientController.js';
-import { refreshWorkspace, renderApp, renderModalRoot, showToast } from './controllers/renderController.js';
-import { execRichCommand, handleRichToolbarMouseDown, saveEditorSelection } from './controllers/richEditor.js';
+import {
+  handleUnauthorizedSession,
+  refreshWorkspace,
+  renderApp,
+  renderModalRoot,
+  showToast
+} from './controllers/renderController.js';
 import {
   handleModalProviderChange,
   handleModalStaffPromptSubmit,
@@ -34,7 +34,8 @@ import {
   handleWhatsAppServiceChange,
   whatsappActions
 } from './controllers/whatsappController.js';
-import { clientState } from './state.js';
+import { execRichCommand, handleRichToolbarMouseDown, saveEditorSelection } from './richEditor.js';
+import { clientState, type ActionHandler } from './state.js';
 
 export const ACTION_HANDLERS: Record<string, ActionHandler> = {
   ...authActions,
@@ -91,6 +92,7 @@ const CHANGE_HANDLERS: Record<string, (target: HTMLElement) => Promise<void> | v
 };
 
 export async function bootstrap(): Promise<void> {
+  setUnauthorizedHandler(handleUnauthorizedSession);
   try {
     const auth = await api.getAuthState();
     clientState.auth.authenticated = auth.authenticated;
@@ -123,7 +125,6 @@ function handleClick(event: Event): void {
   const actionEl = target.closest<HTMLElement>('[data-action]');
   const action = actionEl?.dataset.action;
   if (!actionEl || !action || action === 'backdrop-close') return;
-  if (action === 'dismiss-alert') event.stopPropagation();
 
   const handler = ACTION_HANDLERS[action];
   if (!handler) return;

@@ -1,8 +1,31 @@
+import type { SexCode, WhatsAppQueueItem } from '../../shared/types.js';
 import { api } from '../api.js';
 import { escapeHtml } from '../dom.js';
-import { clientState } from '../state.js';
-import type { ActionHandler } from './authController.js';
+import { clientState, type ActionHandler } from '../state.js';
 import { refreshWorkspace, renderApp, showToast } from './renderController.js';
+
+function getCurrentQueueItem(): WhatsAppQueueItem | undefined {
+  const { data, selectedQueueId } = clientState.whatsapp;
+  return data.queue.find((q) => q.id === selectedQueueId) ?? data.queue[0];
+}
+
+function syncDraftWhatsAppInputs(item: WhatsAppQueueItem | undefined): void {
+  if (!item || typeof document === 'undefined') return;
+  item.values.forEach((v, idx) => {
+    const inp = document.querySelector<HTMLInputElement>(`input[data-wa-val-idx="${idx}"]`);
+    if (inp) v.value = inp.value;
+  });
+  if (!item.createNewMode) return;
+  const readId = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)?.value;
+  item.newLastName = readId('wa-new-last') ?? item.newLastName;
+  item.newFirstName = readId('wa-new-first') ?? item.newFirstName;
+  const sex = readId('wa-new-sex');
+  if (sex === 'H' || sex === 'F') item.newSex = sex;
+  item.newAge = readId('wa-new-age') ?? item.newAge;
+  item.newServiceId = readId('wa-new-srv') ?? item.newServiceId;
+  item.newBed = readId('wa-new-bed') ?? item.newBed;
+  item.newDx = readId('wa-new-dx') ?? item.newDx;
+}
 
 export const whatsappActions: Record<string, ActionHandler> = {
   'open-whatsapp': () => {
@@ -27,8 +50,9 @@ export const whatsappActions: Record<string, ActionHandler> = {
     showToast('Session WhatsApp déconnectée.');
   },
   'wa-simulate': async () => {
-    await api.simulateWhatsApp();
-    await refreshWorkspace();
+    const res = await api.simulateWhatsApp();
+    clientState.whatsapp.data = res.whatsapp;
+    clientState.whatsapp.selectedQueueId = res.item.id;
     showToast('Nouveau bilan reçu depuis WhatsApp.');
   },
   'wa-select-queue': (target) => {
@@ -37,14 +61,16 @@ export const whatsappActions: Record<string, ActionHandler> = {
     renderApp();
   },
   'wa-toggle-raw': () => {
+    syncDraftWhatsAppInputs(getCurrentQueueItem());
     clientState.whatsapp.showRawText = !clientState.whatsapp.showRawText;
     renderApp();
   },
   'wa-reject': async (target) => {
     const qId = target.dataset.queueId;
     if (!qId) return;
-    await api.rejectWhatsAppItem(qId);
-    await refreshWorkspace();
+    const res = await api.rejectWhatsAppItem(qId);
+    clientState.whatsapp.data = res.whatsapp;
+    clientState.whatsapp.selectedQueueId = res.whatsapp.queue[0]?.id ?? null;
     showToast('Message retiré de la file.');
   },
   'wa-validate': async (target) => {
@@ -52,29 +78,25 @@ export const whatsappActions: Record<string, ActionHandler> = {
     const item = clientState.whatsapp.data.queue.find((q) => q.id === qId);
     if (!qId || !item) return;
 
-    const values = item.values.map((v, idx) => {
-      const inp = document.querySelector<HTMLInputElement>(`input[data-wa-val-idx="${idx}"]`);
-      return { code: v.code, value: inp ? inp.value : v.value };
-    });
-
+    syncDraftWhatsAppInputs(item);
     const res = await api.validateWhatsAppItem(qId, {
       createNewMode: item.createNewMode,
       matchedPatientId: item.matchedPatientId,
-      newLastName: (document.getElementById('wa-new-last') as HTMLInputElement | null)?.value ?? item.newLastName,
-      newFirstName: (document.getElementById('wa-new-first') as HTMLInputElement | null)?.value ?? item.newFirstName,
-      newSex: (document.getElementById('wa-new-sex') as HTMLSelectElement | null)?.value ?? item.newSex,
-      newAge: (document.getElementById('wa-new-age') as HTMLInputElement | null)?.value ?? item.newAge,
-      newServiceId: (document.getElementById('wa-new-srv') as HTMLSelectElement | null)?.value ?? item.newServiceId,
-      newBed: (document.getElementById('wa-new-bed') as HTMLSelectElement | null)?.value ?? item.newBed,
-      newDx: (document.getElementById('wa-new-dx') as HTMLInputElement | null)?.value ?? item.newDx,
-      values
+      newLastName: item.newLastName,
+      newFirstName: item.newFirstName,
+      newSex: (item.newSex === 'F' ? 'F' : 'H') as SexCode,
+      newAge: item.newAge,
+      newServiceId: item.newServiceId,
+      newBed: item.newBed,
+      newDx: item.newDx,
+      values: item.values.map((v) => ({ code: v.code, value: v.value }))
     });
 
     await refreshWorkspace();
-    showToast(
-      `Bilan enregistré dans le dossier de ${res.patient.name}.`,
-      `<button type="button" data-action="select-patient" data-service-id="${escapeHtml(res.serviceId)}" data-patient-id="${escapeHtml(res.patient.id)}" data-tab="labs" class="ml-2 underline font-bold cursor-pointer">Ouvrir sa fiche →</button>`
-    );
+    const actionLink = res.serviceId && res.patient
+      ? `<button type="button" data-action="select-patient" data-service-id="${escapeHtml(res.serviceId)}" data-patient-id="${escapeHtml(res.patient.id)}" data-tab="labs" class="ml-2 underline font-bold cursor-pointer">Ouvrir sa fiche →</button>`
+      : '';
+    showToast(`Bilan enregistré dans le dossier de ${res.patient?.name ?? 'malade'}.`, actionLink);
   }
 };
 
@@ -89,9 +111,9 @@ export async function handleWhatsAppDiscussionToggle(target: HTMLElement): Promi
 }
 
 export function handleWhatsAppMatchChange(select: HTMLSelectElement): void {
-  const { whatsapp } = clientState;
-  const item = whatsapp.data.queue.find((q) => q.id === whatsapp.selectedQueueId) ?? whatsapp.data.queue[0];
+  const item = getCurrentQueueItem();
   if (!item) return;
+  syncDraftWhatsAppInputs(item);
   const val = select.value;
   item.createNewMode = val === '__new__';
   item.matchedPatientId = val === '__new__' ? '' : val;
@@ -99,11 +121,11 @@ export function handleWhatsAppMatchChange(select: HTMLSelectElement): void {
 }
 
 export function handleWhatsAppServiceChange(select: HTMLSelectElement): void {
-  const { whatsapp, workspace } = clientState;
-  const item = whatsapp.data.queue.find((q) => q.id === whatsapp.selectedQueueId) ?? whatsapp.data.queue[0];
+  const item = getCurrentQueueItem();
   if (!item) return;
+  syncDraftWhatsAppInputs(item);
   item.newServiceId = select.value;
-  const srv = workspace.services.find((s) => s.id === item.newServiceId);
+  const srv = clientState.workspace.services.find((s) => s.id === item.newServiceId);
   if (srv && srv.rooms[0]) item.newBed = srv.rooms[0];
   renderApp();
 }

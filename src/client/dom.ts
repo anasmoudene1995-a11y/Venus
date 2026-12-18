@@ -1,18 +1,9 @@
+import { escapeHtml, formatStaffRichMessage, sanitizeHtmlFallback } from '../shared/html.js';
 import type { LabFlag, PatientStatus } from '../shared/types.js';
 
-export function escapeHtml(str: unknown): string {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
+export { escapeHtml, formatStaffRichMessage };
 
-export function formatStaffRichMessage(text: string): string {
-  return escapeHtml(text || '').replace(/\*\*(.+?)\*\*/g, '<strong class="font-bold">$1</strong>');
-}
-
-function stripDangerousAttrs(doc: Document): void {
+function stripUnsafeMarkup(doc: Document): void {
   doc.body.querySelectorAll('script, style, iframe, object, embed').forEach((el) => el.remove());
   doc.body.querySelectorAll('*').forEach((el) => {
     for (const attr of Array.from(el.attributes)) {
@@ -29,14 +20,10 @@ function stripDangerousAttrs(doc: Document): void {
 export function sanitizeRichHtml(rawHtml: string): string {
   if (!rawHtml) return '';
   if (typeof DOMParser === 'undefined') {
-    return rawHtml
-      .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
-      .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, '')
-      .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, '')
-      .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+    return sanitizeHtmlFallback(rawHtml);
   }
   const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
-  stripDangerousAttrs(doc);
+  stripUnsafeMarkup(doc);
   return doc.body.innerHTML;
 }
 
@@ -99,7 +86,7 @@ export function renderBackHomeButton(): string {
       type="button"
       data-action="go-home"
       class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold shadow-sm cursor-pointer transition-opacity hover:opacity-90"
-      style="background-color: #3C5C37; color: #F4EFE6;"
+      style="background-color: var(--sidebar-bg); color: var(--sidebar-text);"
     >
       <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
         <path d="M19 12H5"/>

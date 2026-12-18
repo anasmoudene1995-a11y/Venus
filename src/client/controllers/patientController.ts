@@ -1,15 +1,29 @@
 import { PARAM_DEFS } from '../../shared/labParams.js';
+import type { AlertSeverity, ImagingModality, PatientStatus, SexCode } from '../../shared/types.js';
 import { api } from '../api.js';
 import { escapeHtml, readFileAsDataUrl, sanitizeRichHtml, setSelectOptions } from '../dom.js';
 import {
   clientState,
   getCurrentPatientContext,
   getCurrentUserName,
-  type ModalKind,
+  parseModalKind,
+  type ActionHandler,
   type PatientTab
 } from '../state.js';
-import type { ActionHandler } from './authController.js';
 import { refreshWorkspace, renderApp, renderModalRoot, showToast } from './renderController.js';
+
+function focusJournalComposer(): void {
+  const schedule = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn: () => void) => fn();
+  schedule(() => {
+    document.getElementById('journal-composer-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    document.getElementById('new-update-editor')?.focus();
+  });
+}
+
+function parsePatientTab(raw: string | undefined): PatientTab {
+  if (raw === 'labs' || raw === 'imaging') return raw;
+  return 'updates';
+}
 
 export const patientActions: Record<string, ActionHandler> = {
   'toggle-sidebar': () => {
@@ -35,7 +49,7 @@ export const patientActions: Record<string, ActionHandler> = {
     clientState.nav.view = 'patient';
     clientState.nav.selectedServiceId = target.dataset.serviceId ?? 'reanimation';
     clientState.nav.selectedPatientId = target.dataset.patientId ?? 'r1';
-    clientState.nav.activeTab = (target.dataset.tab as PatientTab) || 'updates';
+    clientState.nav.activeTab = parsePatientTab(target.dataset.tab);
     clientState.clinical.selectedImagingId = null;
     clientState.clinical.draftNoteHtml = '';
     clientState.clinical.draftAttachments = [];
@@ -46,7 +60,7 @@ export const patientActions: Record<string, ActionHandler> = {
   },
   'open-modal': (target) => {
     clientState.nav.newPatientDefaultServiceId = null;
-    clientState.ui.modal = (target.dataset.modal as ModalKind) ?? null;
+    clientState.ui.modal = parseModalKind(target.dataset.modal);
     renderModalRoot();
   },
   'open-new-patient-service': (target) => {
@@ -87,22 +101,19 @@ export const patientActions: Record<string, ActionHandler> = {
   'set-status': async (target) => {
     const ctx = getCurrentPatientContext();
     const status = target.dataset.status;
-    if (!ctx || !status) return;
-    await api.setPatientStatus(ctx.patient.id, status);
+    if (!ctx || (status !== 'critique' && status !== 'vigilance' && status !== 'stable')) return;
+    await api.setPatientStatus(ctx.patient.id, status as PatientStatus);
     await refreshWorkspace();
     showToast(`Statut clinique mis à jour : ${status}`);
   },
   'set-tab': (target) => {
-    clientState.nav.activeTab = (target.dataset.tab as PatientTab) || 'updates';
+    clientState.nav.activeTab = parsePatientTab(target.dataset.tab);
     renderApp();
   },
   'focus-composer': () => {
     clientState.nav.activeTab = 'updates';
     renderApp();
-    setTimeout(() => {
-      document.getElementById('journal-composer-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      document.getElementById('new-update-editor')?.focus();
-    }, 40);
+    focusJournalComposer();
   },
   'lab-group': (target) => {
     clientState.clinical.labGroupFilter = target.dataset.group ?? 'Tous';
@@ -144,10 +155,7 @@ export const patientActions: Record<string, ActionHandler> = {
     clientState.clinical.selectedNoteAuthor = upd.author;
     clientState.clinical.noteAuthorError = '';
     renderApp();
-    setTimeout(() => {
-      document.getElementById('journal-composer-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      document.getElementById('new-update-editor')?.focus();
-    }, 40);
+    focusJournalComposer();
   },
   'cancel-edit-update': () => {
     clientState.clinical.editingUpdateId = null;
@@ -173,9 +181,8 @@ export const patientActions: Record<string, ActionHandler> = {
 };
 
 export function handleRoomServiceSelectChange(select: HTMLSelectElement): void {
-  const srvId = select.value;
+  const srv = clientState.workspace.services.find((s) => s.id === select.value);
   const roomTargetId = select.dataset.roomTarget;
-  const srv = clientState.workspace.services.find((s) => s.id === srvId);
   const roomEl = roomTargetId ? document.getElementById(roomTargetId) as HTMLSelectElement | null : null;
   if (!srv || !roomEl) return;
   setSelectOptions(roomEl, srv.rooms.map((r) => ({ value: r, label: r })));
@@ -222,13 +229,12 @@ export async function handleJournalComposerSubmit(): Promise<void> {
     attachments: clientState.clinical.draftAttachments
   };
 
+  const wasEditing = Boolean(clientState.clinical.editingUpdateId);
   if (clientState.clinical.editingUpdateId) {
     await api.editClinicalUpdate(ctx.patient.id, clientState.clinical.editingUpdateId, payload);
     clientState.clinical.editingUpdateId = null;
-    showToast('Avis modifié dans le journal clinique.');
   } else {
     await api.createClinicalUpdate(ctx.patient.id, payload);
-    showToast('Avis enregistré dans le journal clinique.');
   }
 
   clientState.clinical.draftNoteHtml = '';
@@ -236,16 +242,16 @@ export async function handleJournalComposerSubmit(): Promise<void> {
   clientState.clinical.selectedNoteAuthor = '';
   clientState.clinical.noteAuthorError = '';
   await refreshWorkspace();
-  renderApp();
+  showToast(wasEditing ? 'Avis modifié dans le journal clinique.' : 'Avis enregistré dans le journal clinique.');
 }
 
 export async function handleNewPatientSubmit(): Promise<void> {
   const res = await api.createPatient({
     lastName: (document.getElementById('np-last') as HTMLInputElement).value,
     firstName: (document.getElementById('np-first') as HTMLInputElement).value,
-    sex: (document.getElementById('np-sex') as HTMLSelectElement).value,
+    sex: ((document.getElementById('np-sex') as HTMLSelectElement).value === 'F' ? 'F' : 'H') as SexCode,
     age: Number((document.getElementById('np-age') as HTMLInputElement).value),
-    status: (document.getElementById('np-status') as HTMLSelectElement).value,
+    status: (document.getElementById('np-status') as HTMLSelectElement).value as PatientStatus,
     serviceId: (document.getElementById('np-service') as HTMLSelectElement).value,
     bed: (document.getElementById('np-room') as HTMLSelectElement).value,
     dx: (document.getElementById('np-dx') as HTMLInputElement).value
@@ -262,7 +268,7 @@ export async function handleNewPatientSubmit(): Promise<void> {
 export async function handleNewAlertSubmit(): Promise<void> {
   await api.createAlert({
     patientId: (document.getElementById('ma-patient') as HTMLSelectElement).value,
-    severity: (document.getElementById('ma-severity') as HTMLSelectElement).value,
+    severity: (document.getElementById('ma-severity') as HTMLSelectElement).value as AlertSeverity,
     message: (document.getElementById('ma-message') as HTMLTextAreaElement).value
   });
   clientState.ui.modal = null;
@@ -319,7 +325,7 @@ export async function handleNewImagingSubmit(): Promise<void> {
   const ctx = getCurrentPatientContext();
   if (!ctx) return;
   const res = await api.createImaging(ctx.patient.id, {
-    modality: (document.getElementById('mimg-mod') as HTMLSelectElement).value,
+    modality: (document.getElementById('mimg-mod') as HTMLSelectElement).value as ImagingModality,
     date: (document.getElementById('mimg-date') as HTMLInputElement).value,
     author: (document.getElementById('mimg-author') as HTMLInputElement).value,
     title: (document.getElementById('mimg-title') as HTMLInputElement).value,

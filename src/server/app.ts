@@ -13,6 +13,20 @@ export interface CreateAppOptions {
   promptPath?: string;
 }
 
+function apiErrorMiddleware(err: unknown, req: Request, res: Response, next: NextFunction): void {
+  if (!req.path.startsWith('/api')) {
+    next(err);
+    return;
+  }
+  const syntaxErr = err as { type?: string; status?: number; message?: string };
+  if (syntaxErr?.type === 'entity.parse.failed' || syntaxErr?.status === 400) {
+    res.status(400).json({ error: 'Corps JSON invalide.' });
+    return;
+  }
+  const message = err instanceof Error ? err.message : 'Erreur interne du serveur VENUS.';
+  res.status(500).json({ error: message });
+}
+
 export function createApp(options: CreateAppOptions): { app: Express; store: VenusStore } {
   const store = new VenusStore(options.dataDir, options.promptPath);
   const app = express();
@@ -30,6 +44,7 @@ export function createApp(options: CreateAppOptions): { app: Express; store: Ven
   app.use('/api', createPatientRouter(store));
   app.use('/api/whatsapp', createWhatsAppRouter(store));
   app.use('/api/staff', createStaffRouter(store));
+  app.use(apiErrorMiddleware);
 
   app.use('/assets', express.static(options.assetsDir));
   app.use(express.static(options.publicDir));

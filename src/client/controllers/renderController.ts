@@ -63,6 +63,16 @@ export function renderApp(): void {
   renderModalRoot();
 }
 
+export function handleUnauthorizedSession(): void {
+  if (!clientState.auth.authenticated) return;
+  clientState.auth.authenticated = false;
+  clientState.auth.currentUser = null;
+  clientState.auth.authMode = clientState.auth.rememberedAccount ? 'quick' : 'login';
+  clientState.auth.loginNotice = 'Session expirée : veuillez vous reconnecter.';
+  clientState.ui.modal = null;
+  renderApp();
+}
+
 export function showToast(msg: string, actionHtml = ''): void {
   clientState.ui.toastMessage = msg;
   clientState.ui.toastActionHtml = actionHtml;
@@ -87,10 +97,8 @@ export async function refreshWorkspace(): Promise<void> {
   workspace.dismissedCount = snap.dismissedCount;
   whatsapp.data = snap.whatsapp;
   staff.config = snap.staffConfig;
+  staff.setupProvider = snap.staffConfig.provider;
 
-  if (!staff.setupProvider) {
-    staff.setupProvider = snap.staffConfig.provider;
-  }
   if (!whatsapp.selectedQueueId || !snap.whatsapp.queue.some((q) => q.id === whatsapp.selectedQueueId)) {
     whatsapp.selectedQueueId = snap.whatsapp.queue[0]?.id ?? null;
   }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { hashPassword, verifyPassword } from '../crypto.js';
 import {
+  asRecord,
   clearSessionCookie,
   parseCookies,
   SESSION_COOKIE_NAME,
@@ -17,7 +18,7 @@ function handleGetAuthState(store: VenusStore, req: Request, res: Response): voi
     authenticated: Boolean(user),
     currentUser: user ? store.toSafeUser(user) : null,
     rememberedAccount: remembered ? store.toSafeUser(remembered) : null,
-    accounts: store.listSafeUsers()
+    accounts: user ? store.listSafeUsers() : []
   });
 }
 
@@ -33,7 +34,11 @@ function handleQuickLogin(store: VenusStore, _req: Request, res: Response): void
 }
 
 function handleLogin(store: VenusStore, req: Request, res: Response): void {
-  const body = req.body as { identifier?: string; password?: string; remember?: boolean };
+  const body = asRecord(req.body);
+  if (!body) {
+    res.status(400).json({ error: 'Requête JSON invalide.' });
+    return;
+  }
   const identifier = String(body.identifier ?? '').trim();
   const password = String(body.password ?? '');
   const remember = body.remember !== false;
@@ -55,33 +60,41 @@ function handleLogin(store: VenusStore, req: Request, res: Response): void {
   res.json({ user: store.toSafeUser(found) });
 }
 
-function parseRegisterPayload(rawBody: unknown) {
-  const body = rawBody as { name?: string; role?: string; username?: string; password?: string };
+function parseRegisterPayload(rawBody: Record<string, unknown>) {
   return {
-    name: String(body.name ?? '').trim(),
-    role: String(body.role ?? '').trim() || 'Anesthésiste-Réanimateur',
-    username: String(body.username ?? '').trim(),
-    password: String(body.password ?? '')
+    name: String(rawBody.name ?? '').trim(),
+    role: String(rawBody.role ?? '').trim() || 'Anesthésiste-Réanimateur',
+    username: String(rawBody.username ?? '').trim(),
+    password: String(rawBody.password ?? '')
   };
 }
 
 function handleRegister(store: VenusStore, req: Request, res: Response): void {
-  const input = parseRegisterPayload(req.body);
+  const body = asRecord(req.body);
+  if (!body) {
+    res.status(400).json({ error: 'Requête JSON invalide.' });
+    return;
+  }
+  const input = parseRegisterPayload(body);
   if (!input.name || !input.username || !input.password) {
     res.status(400).json({ error: 'Veuillez remplir le nom complet, l’identifiant et le mot de passe.' });
     return;
   }
 
-  const existing = store.findUserByIdentifier(input.username);
+  if (store.findUserByIdentifier(input.username) || store.findUserByIdentifier(input.name)) {
+    res.status(409).json({ error: 'Cet identifiant ou ce nom est déjà utilisé par un autre compte.' });
+    return;
+  }
+
   const account = {
-    id: existing ? existing.id : `doc-${randomUUID().slice(0, 8)}`,
+    id: `doc-${randomUUID().slice(0, 8)}`,
     name: input.name,
     shortGreeting: input.name,
     role: input.role,
     username: input.username,
     passwordHash: hashPassword(input.password)
   };
-  store.addOrUpdateUser(account);
+  store.registerUser(account);
   store.setRememberedUserId(account.id);
   const session = store.createSession(account.id);
   setSessionCookie(res, session.id);

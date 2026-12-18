@@ -12,6 +12,7 @@ import type {
   WhatsAppState
 } from '../shared/types.js';
 
+export type ActionHandler = (target: HTMLElement) => Promise<void> | void;
 export type ActiveView = 'home' | 'service' | 'search' | 'patient' | 'whatsapp' | 'staff' | 'archives';
 export type PatientTab = 'updates' | 'labs' | 'imaging';
 export type ModalKind =
@@ -24,6 +25,22 @@ export type ModalKind =
   | 'discharge'
   | 'preview_attachment'
   | 'staff_prompt';
+
+const KNOWN_MODALS = new Set<Exclude<ModalKind, null>>([
+  'new_patient',
+  'new_alert',
+  'new_lab',
+  'new_imaging',
+  'transfer',
+  'discharge',
+  'preview_attachment',
+  'staff_prompt'
+]);
+
+export function parseModalKind(raw: string | undefined): ModalKind {
+  if (!raw) return null;
+  return KNOWN_MODALS.has(raw as Exclude<ModalKind, null>) ? (raw as Exclude<ModalKind, null>) : null;
+}
 
 export interface AuthViewState {
   authenticated: boolean;

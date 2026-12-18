@@ -68,7 +68,7 @@ function renderRichToolbar(): string {
           <button type="button" data-rich-cmd="foreColor" data-rich-swatch="${s.cssVar}" title="${s.label}" class="w-3.5 h-3.5 rounded-full border cursor-pointer hover:scale-110 transition-transform shrink-0" style="background-color: var(${s.cssVar}); border-color: rgba(0,0,0,0.22);"></button>
         `).join('')}
         <label title="Autre couleur" class="inline-flex items-center cursor-pointer ml-0.5 shrink-0">
-          <input id="rich-color-picker" type="color" value="var(--swatch-ink)" class="w-4 h-4 p-0 border rounded cursor-pointer bg-transparent" style="border-color: var(--card-border);" />
+          <input id="rich-color-picker" type="color" class="w-4 h-4 p-0 border rounded cursor-pointer bg-transparent" style="border-color: var(--card-border);" />
         </label>
       </div>
 

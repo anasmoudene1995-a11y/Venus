@@ -7,7 +7,7 @@ import { hashPassword } from '../src/server/crypto';
 import { startServer } from '../src/server/index';
 import { VenusStore } from '../src/server/store';
 
-test('VenusStore manages users, sessions, alerts, and encrypted per-user AI settings cleanly', () => {
+test('VenusStore manages users, sessions with TTL, alerts, and encrypted per-user AI settings cleanly', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'venus-store-'));
   try {
     const store = new VenusStore(tmpDir);
@@ -45,6 +45,7 @@ test('VenusStore manages users, sessions, alerts, and encrypted per-user AI sett
 
     const reloaded = new VenusStore(tmpDir);
     assert.equal(reloaded.findUserById('doc-new')?.name, 'Dr TEST');
+    assert.deepEqual(reloaded.getUserStaffChats('doc-new'), {});
 
     store.dismissAlert('pat-r1');
     assert.equal(store.computeActiveAlerts().some((a) => a.id === 'pat-r1'), false);
@@ -55,14 +56,15 @@ test('VenusStore manages users, sessions, alerts, and encrypted per-user AI sett
   }
 });
 
-test('startServer boots Express HTTP server on ephemeral port cleanly', async () => {
-  assert.equal(typeof startServer, 'function');
-  const server = startServer(0, '127.0.0.1');
+test('startServer boots Express HTTP server inside an isolated dataDir cleanly', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'venus-srv-'));
+  const server = startServer(0, '127.0.0.1', tmpDir);
   try {
     await new Promise<void>((resolve) => server.once('listening', () => resolve()));
     const addr = server.address();
     assert.equal(Boolean(addr && typeof addr === 'object' && addr.port > 0), true);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

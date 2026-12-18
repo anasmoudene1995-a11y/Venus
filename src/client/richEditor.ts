@@ -1,4 +1,4 @@
-import { clientState } from '../state.js';
+import { clientState } from './state.js';
 
 let savedEditorRange: Range | null = null;
 

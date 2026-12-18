@@ -227,3 +227,96 @@ export interface WorkspaceSnapshot {
   whatsapp: WhatsAppState;
   staffConfig: SafeStaffAiConfig;
 }
+
+export interface OkResponse {
+  ok: boolean;
+}
+
+export interface CreatePatientPayload {
+  lastName: string;
+  firstName: string;
+  sex: SexCode;
+  age: number;
+  status: PatientStatus;
+  serviceId: string;
+  bed: string;
+  dx: string;
+}
+
+export interface PatientMutationResponse {
+  serviceId: string;
+  patient: PatientRecord;
+}
+
+export interface ClinicalUpdatePayload {
+  author: string;
+  note: string;
+  noteHtml?: string;
+  attachments: AttachmentItem[];
+}
+
+export interface ClinicalUpdateResponse {
+  entry: ClinicalUpdate;
+}
+
+export interface LabMutationResponse {
+  lab: LabEntry;
+}
+
+export interface ImagingReportPayload {
+  modality: ImagingModality;
+  title: string;
+  date: string;
+  author: string;
+  indication: string;
+  findings: string;
+  conclusion: string;
+}
+
+export interface ImagingMutationResponse {
+  report: ImagingReport;
+}
+
+export interface CreateAlertPayload {
+  patientId: string;
+  severity: AlertSeverity;
+  message: string;
+}
+
+export interface AlertMutationResponse {
+  alert: CustomAlert;
+}
+
+export interface ValidateWhatsAppPayload {
+  createNewMode?: boolean;
+  matchedPatientId?: string;
+  newLastName?: string;
+  newFirstName?: string;
+  newSex?: SexCode;
+  newAge?: string;
+  newServiceId?: string;
+  newBed?: string;
+  newDx?: string;
+  values?: Array<{ code: string; value: string }>;
+}
+
+export interface WhatsAppQueueMutationResponse {
+  serviceId?: string;
+  patient?: PatientRecord;
+  whatsapp: WhatsAppState;
+}
+
+export interface WhatsAppSimulateResponse {
+  item: WhatsAppQueueItem;
+  whatsapp: WhatsAppState;
+}
+
+export interface StaffConfigPayload {
+  provider: StaffProviderId;
+  model: string;
+  customModel: string;
+  apiKey: string;
+  baseUrl: string;
+  anonymize: boolean;
+  systemPrompt?: string;
+}

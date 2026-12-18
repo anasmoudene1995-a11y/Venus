@@ -9,9 +9,10 @@ export interface AiProviderMeta {
   baseUrl: string;
 }
 
-function buildHttpsBase(host: string, path = ''): string {
-  return host ? ['https', `://${host}${path}`].join('') : '';
-}
+const DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
+const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com';
+const OPENAI_BASE_URL = 'https://api.openai.com/v1';
+const ANTHROPIC_BASE_URL = 'https://api.anthropic.com/v1';
 
 export const AI_PROVIDERS: Record<StaffProviderId, AiProviderMeta> = {
   deepseek: {
@@ -20,7 +21,7 @@ export const AI_PROVIDERS: Record<StaffProviderId, AiProviderMeta> = {
     defaultModel: 'deepseek-reasoner',
     models: ['deepseek-reasoner', 'deepseek-chat'],
     keyPlaceholder: 'sk-xxxxxxxxxxxxxxxxxxxxxxxx',
-    baseUrl: buildHttpsBase('api.deepseek.com')
+    baseUrl: DEEPSEEK_BASE_URL
   },
   gemini: {
     id: 'gemini',
@@ -28,7 +29,7 @@ export const AI_PROVIDERS: Record<StaffProviderId, AiProviderMeta> = {
     defaultModel: 'gemini-2.5-pro',
     models: ['gemini-2.5-pro', 'gemini-2.5-flash'],
     keyPlaceholder: 'AIzaSyxxxxxxxxxxxxxxxxxxxx',
-    baseUrl: buildHttpsBase('generativelanguage.googleapis.com')
+    baseUrl: GEMINI_BASE_URL
   },
   openai: {
     id: 'openai',
@@ -36,7 +37,7 @@ export const AI_PROVIDERS: Record<StaffProviderId, AiProviderMeta> = {
     defaultModel: 'gpt-4o',
     models: ['gpt-4o', 'o3-mini'],
     keyPlaceholder: 'sk-proj-xxxxxxxxxxxxxxxxxx',
-    baseUrl: buildHttpsBase('api.openai.com', '/v1')
+    baseUrl: OPENAI_BASE_URL
   },
   anthropic: {
     id: 'anthropic',
@@ -44,7 +45,7 @@ export const AI_PROVIDERS: Record<StaffProviderId, AiProviderMeta> = {
     defaultModel: 'claude-sonnet-4-6',
     models: ['claude-sonnet-4-6', 'claude-opus-4-6'],
     keyPlaceholder: 'sk-ant-xxxxxxxxxxxxxxxxxx',
-    baseUrl: buildHttpsBase('api.anthropic.com', '/v1')
+    baseUrl: ANTHROPIC_BASE_URL
   },
   custom: {
     id: 'custom',

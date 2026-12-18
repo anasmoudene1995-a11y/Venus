@@ -1,11 +1,56 @@
 import type {
+  AlertMutationResponse,
+  AttachmentItem,
   AuthStateResponse,
+  ClinicalUpdatePayload,
+  ClinicalUpdateResponse,
+  CreateAlertPayload,
+  CreatePatientPayload,
+  ImagingMutationResponse,
+  ImagingReportPayload,
+  LabMutationResponse,
+  OkResponse,
+  PatientMutationResponse,
+  PatientRecord,
+  PatientStatus,
   SafeStaffAiConfig,
   SafeUserAccount,
   StaffChatMessage,
+  StaffConfigPayload,
+  ValidateWhatsAppPayload,
+  WhatsAppQueueMutationResponse,
+  WhatsAppSimulateResponse,
   WhatsAppState,
   WorkspaceSnapshot
 } from '../shared/types.js';
+
+export class ApiError extends Error {
+  public readonly status: number;
+  public readonly messages?: StaffChatMessage[];
+
+  constructor(message: string, status: number, messages?: StaffChatMessage[]) {
+    super(message);
+    this.status = status;
+    this.messages = messages;
+  }
+}
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+async function parseJsonPayload<T>(response: Response): Promise<T & { error?: string; messages?: StaffChatMessage[] }> {
+  try {
+    return (await response.json()) as T & { error?: string; messages?: StaffChatMessage[] };
+  } catch {
+    if (response.ok) {
+      throw new ApiError('Réponse serveur invalide (JSON attendu).', response.status);
+    }
+    return {} as T & { error?: string; messages?: StaffChatMessage[] };
+  }
+}
 
 async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
   const reqOptions = options ?? {};
@@ -16,14 +61,12 @@ async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
       ...(reqOptions.headers ?? {})
     }
   });
-  let data = {} as T & { error?: string };
-  try {
-    data = (await response.json()) as T & { error?: string };
-  } catch {
-    data = {} as T & { error?: string };
+  const data = await parseJsonPayload<T>(response);
+  if (response.status === 401) {
+    unauthorizedHandler?.();
   }
   if (!response.ok) {
-    throw new Error(data.error || `Erreur serveur (${response.status})`);
+    throw new ApiError(data.error || `Erreur serveur (${response.status})`, response.status, data.messages);
   }
   return data;
 }
@@ -41,22 +84,22 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ name, role, username, password })
     }),
-  lockSession: () => requestJson<{ ok: boolean }>('/api/auth/lock', { method: 'POST', body: '{}' }),
-  logoutSession: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST', body: '{}' }),
+  lockSession: () => requestJson<OkResponse>('/api/auth/lock', { method: 'POST', body: '{}' }),
+  logoutSession: () => requestJson<OkResponse>('/api/auth/logout', { method: 'POST', body: '{}' }),
 
   getWorkspace: () => requestJson<WorkspaceSnapshot>('/api/workspace'),
-  createPatient: (payload: Record<string, unknown>) =>
-    requestJson<{ serviceId: string; patient: { id: string; name: string } }>('/api/patients', {
+  createPatient: (payload: CreatePatientPayload) =>
+    requestJson<PatientMutationResponse>('/api/patients', {
       method: 'POST',
       body: JSON.stringify(payload)
     }),
-  setPatientStatus: (patientId: string, status: string) =>
-    requestJson('/api/patients/' + encodeURIComponent(patientId) + '/status', {
+  setPatientStatus: (patientId: string, status: PatientStatus) =>
+    requestJson<{ patient: PatientRecord }>('/api/patients/' + encodeURIComponent(patientId) + '/status', {
       method: 'PATCH',
       body: JSON.stringify({ status })
     }),
   transferPatient: (patientId: string, targetServiceId: string, targetRoom: string) =>
-    requestJson<{ serviceId: string }>('/api/patients/' + encodeURIComponent(patientId) + '/transfer', {
+    requestJson<PatientMutationResponse>('/api/patients/' + encodeURIComponent(patientId) + '/transfer', {
       method: 'POST',
       body: JSON.stringify({ targetServiceId, targetRoom })
     }),
@@ -66,38 +109,38 @@ export const api = {
       body: JSON.stringify({ reason, note })
     }),
 
-  createClinicalUpdate: (patientId: string, payload: Record<string, unknown>) =>
-    requestJson('/api/patients/' + encodeURIComponent(patientId) + '/updates', {
+  createClinicalUpdate: (patientId: string, payload: ClinicalUpdatePayload) =>
+    requestJson<ClinicalUpdateResponse>('/api/patients/' + encodeURIComponent(patientId) + '/updates', {
       method: 'POST',
       body: JSON.stringify(payload)
     }),
-  editClinicalUpdate: (patientId: string, updateId: string, payload: Record<string, unknown>) =>
-    requestJson('/api/patients/' + encodeURIComponent(patientId) + '/updates/' + encodeURIComponent(updateId), {
+  editClinicalUpdate: (patientId: string, updateId: string, payload: ClinicalUpdatePayload) =>
+    requestJson<ClinicalUpdateResponse>('/api/patients/' + encodeURIComponent(patientId) + '/updates/' + encodeURIComponent(updateId), {
       method: 'PATCH',
       body: JSON.stringify(payload)
     }),
   deleteClinicalUpdate: (patientId: string, updateId: string) =>
-    requestJson('/api/patients/' + encodeURIComponent(patientId) + '/updates/' + encodeURIComponent(updateId), {
+    requestJson<OkResponse>('/api/patients/' + encodeURIComponent(patientId) + '/updates/' + encodeURIComponent(updateId), {
       method: 'DELETE'
     }),
 
   createLab: (patientId: string, label: string, values: Record<string, number>) =>
-    requestJson('/api/patients/' + encodeURIComponent(patientId) + '/labs', {
+    requestJson<LabMutationResponse>('/api/patients/' + encodeURIComponent(patientId) + '/labs', {
       method: 'POST',
       body: JSON.stringify({ label, values })
     }),
-  createImaging: (patientId: string, payload: Record<string, unknown>) =>
-    requestJson<{ report: { id: string } }>('/api/patients/' + encodeURIComponent(patientId) + '/imaging', {
+  createImaging: (patientId: string, payload: ImagingReportPayload) =>
+    requestJson<ImagingMutationResponse>('/api/patients/' + encodeURIComponent(patientId) + '/imaging', {
       method: 'POST',
       body: JSON.stringify(payload)
     }),
 
-  createAlert: (payload: Record<string, unknown>) =>
-    requestJson('/api/alerts', { method: 'POST', body: JSON.stringify(payload) }),
+  createAlert: (payload: CreateAlertPayload) =>
+    requestJson<AlertMutationResponse>('/api/alerts', { method: 'POST', body: JSON.stringify(payload) }),
   dismissAlert: (alertId: string) =>
-    requestJson('/api/alerts/' + encodeURIComponent(alertId) + '/dismiss', { method: 'POST', body: '{}' }),
+    requestJson<OkResponse>('/api/alerts/' + encodeURIComponent(alertId) + '/dismiss', { method: 'POST', body: '{}' }),
   restoreAlerts: () =>
-    requestJson('/api/alerts/restore', { method: 'POST', body: '{}' }),
+    requestJson<OkResponse>('/api/alerts/restore', { method: 'POST', body: '{}' }),
 
   pairWhatsApp: () => requestJson<WhatsAppState>('/api/whatsapp/pair', { method: 'POST', body: '{}' }),
   saveWhatsAppDiscussions: (selectedIds: string[]) =>
@@ -112,18 +155,18 @@ export const api = {
     }),
   editWhatsAppChats: () => requestJson<WhatsAppState>('/api/whatsapp/edit-chats', { method: 'POST', body: '{}' }),
   disconnectWhatsApp: () => requestJson<WhatsAppState>('/api/whatsapp/disconnect', { method: 'POST', body: '{}' }),
-  simulateWhatsApp: () => requestJson('/api/whatsapp/simulate', { method: 'POST', body: '{}' }),
-  validateWhatsAppItem: (queueId: string, payload: Record<string, unknown>) =>
-    requestJson<{ serviceId: string; patient: { id: string; name: string } }>(
+  simulateWhatsApp: () => requestJson<WhatsAppSimulateResponse>('/api/whatsapp/simulate', { method: 'POST', body: '{}' }),
+  validateWhatsAppItem: (queueId: string, payload: ValidateWhatsAppPayload) =>
+    requestJson<WhatsAppQueueMutationResponse>(
       '/api/whatsapp/queue/' + encodeURIComponent(queueId) + '/validate',
       { method: 'POST', body: JSON.stringify(payload) }
     ),
   rejectWhatsAppItem: (queueId: string) =>
-    requestJson('/api/whatsapp/queue/' + encodeURIComponent(queueId), { method: 'DELETE' }),
+    requestJson<WhatsAppQueueMutationResponse>('/api/whatsapp/queue/' + encodeURIComponent(queueId), { method: 'DELETE' }),
 
   getStaffConfig: () =>
     requestJson<{ config: SafeStaffAiConfig; defaultPrompt: string }>('/api/staff/config'),
-  saveStaffConfig: (payload: Record<string, unknown>) =>
+  saveStaffConfig: (payload: StaffConfigPayload) =>
     requestJson<{ config: SafeStaffAiConfig }>('/api/staff/config', {
       method: 'PUT',
       body: JSON.stringify(payload)
@@ -134,7 +177,7 @@ export const api = {
     requestJson<{ config: SafeStaffAiConfig }>('/api/staff/config/reset-prompt', { method: 'POST', body: '{}' }),
   getStaffChat: (patientId: string) =>
     requestJson<{ messages: StaffChatMessage[] }>('/api/staff/chat/' + encodeURIComponent(patientId)),
-  sendStaffChat: (patientId: string, message: string, attachments: unknown[]) =>
+  sendStaffChat: (patientId: string, message: string, attachments: AttachmentItem[]) =>
     requestJson<{ messages: StaffChatMessage[] }>('/api/staff/chat/' + encodeURIComponent(patientId), {
       method: 'POST',
       body: JSON.stringify({ message, attachments })

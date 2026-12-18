@@ -4,7 +4,10 @@ import path from 'node:path';
 import { defaultStaffAiConfig } from '../shared/providers.js';
 import type {
   AlertItem,
+  ArchivedPatient,
   AuthSession,
+  ClinicalUpdate,
+  CustomAlert,
   PatientRecord,
   SafeStaffAiConfig,
   SafeUserAccount,
@@ -14,6 +17,7 @@ import type {
   UserAccount
 } from '../shared/types.js';
 import { decryptSecret, encryptSecret, ensureMasterKey, maskApiKey } from './crypto.js';
+import { SESSION_MAX_AGE_MS } from './http.js';
 import { createInitialDatabase, type VenusDatabase } from './seed.js';
 
 export const FALLBACK_STAFF_SYSTEM_PROMPT = `# RÔLE
@@ -30,6 +34,13 @@ N'invente jamais de référence ni de posologie.
 3. **Conduite à tenir proposée (Actionnable) :** (Bilan / Monitorage, Stratégie thérapeutique, Alternatives)
 4. **Références clés :**
 5. **Données manquantes :**`;
+
+/** Prepends a clinical update while keeping patient.time and patient.updateNote consistent. */
+export function prependClinicalUpdate(patient: PatientRecord, entry: ClinicalUpdate, summaryOverride?: string): void {
+  patient.clinicalUpdates.unshift(entry);
+  patient.time = entry.time;
+  patient.updateNote = summaryOverride ?? entry.note;
+}
 
 export class VenusStore {
   private readonly dbPath: string;
@@ -53,17 +64,36 @@ export class VenusStore {
     return FALLBACK_STAFF_SYSTEM_PROMPT;
   }
 
+  private normalizeLoadedDb(parsed: Partial<VenusDatabase>): VenusDatabase {
+    const seed = createInitialDatabase(this.defaultPrompt);
+    const wa = parsed.whatsapp;
+    return {
+      users: Array.isArray(parsed.users) ? parsed.users : seed.users,
+      rememberedUserId: parsed.rememberedUserId ?? null,
+      sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+      services: Array.isArray(parsed.services) ? parsed.services : seed.services,
+      archivedPatients: Array.isArray(parsed.archivedPatients) ? parsed.archivedPatients : [],
+      customAlerts: Array.isArray(parsed.customAlerts) ? parsed.customAlerts : [],
+      dismissedAlerts: Array.isArray(parsed.dismissedAlerts) ? parsed.dismissedAlerts : [],
+      whatsapp: wa && Array.isArray(wa.discussions) && Array.isArray(wa.queue) ? wa : seed.whatsapp,
+      staffAiByUser: parsed.staffAiByUser && typeof parsed.staffAiByUser === 'object' ? parsed.staffAiByUser : {},
+      staffPromptsByUser: parsed.staffPromptsByUser && typeof parsed.staffPromptsByUser === 'object' ? parsed.staffPromptsByUser : seed.staffPromptsByUser,
+      staffChatsByUser: parsed.staffChatsByUser && typeof parsed.staffChatsByUser === 'object' ? parsed.staffChatsByUser : {}
+    };
+  }
+
   private loadOrInitializeDb(): VenusDatabase {
     if (fs.existsSync(this.dbPath)) {
       try {
         const raw = fs.readFileSync(this.dbPath, 'utf8');
-        const parsed = JSON.parse(raw) as VenusDatabase;
+        const parsed = JSON.parse(raw) as Partial<VenusDatabase>;
         if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.services)) {
-          return parsed;
+          return this.normalizeLoadedDb(parsed);
         }
       } catch {
-        // Fall through to clean re-initialization if the file is unreadable.
+        // Backup corrupt DB before initializing a clean replacement.
       }
+      fs.renameSync(this.dbPath, `${this.dbPath}.corrupt.${Date.now()}`);
     }
     const fresh = createInitialDatabase(this.defaultPrompt);
     this.persist(fresh);
@@ -98,32 +128,32 @@ export class VenusStore {
     return this.db.users.map((u) => this.toSafeUser(u));
   }
 
-  public findUserById(userId: string): UserAccount | undefined {
-    return this.db.users.find((u) => u.id === userId);
+  public findUserById(userId: string): UserAccount | null {
+    return this.db.users.find((u) => u.id === userId) ?? null;
   }
 
-  public findUserByIdentifier(identifier: string): UserAccount | undefined {
+  public findUserByIdentifier(identifier: string): UserAccount | null {
     const lower = identifier.trim().toLowerCase();
     return this.db.users.find(
       (u) => u.username.toLowerCase() === lower || u.name.toLowerCase() === lower
-    );
+    ) ?? null;
+  }
+
+  public registerUser(user: UserAccount): void {
+    this.db.users.push(user);
+    this.save();
   }
 
   public addOrUpdateUser(user: UserAccount): void {
-    const idx = this.db.users.findIndex(
-      (u) => u.username.toLowerCase() === user.username.toLowerCase()
-    );
-    if (idx >= 0) {
-      this.db.users[idx] = user;
-    } else {
-      this.db.users.push(user);
-    }
+    const idx = this.db.users.findIndex((u) => u.id === user.id || u.username.toLowerCase() === user.username.toLowerCase());
+    if (idx >= 0) this.db.users[idx] = user;
+    else this.db.users.push(user);
     this.save();
   }
 
   public getRememberedUser(): UserAccount | null {
     if (!this.db.rememberedUserId) return null;
-    return this.findUserById(this.db.rememberedUserId) ?? null;
+    return this.findUserById(this.db.rememberedUserId);
   }
 
   public setRememberedUserId(userId: string | null): void {
@@ -146,7 +176,12 @@ export class VenusStore {
     if (!sessionId) return null;
     const sess = this.db.sessions.find((s) => s.id === sessionId);
     if (!sess) return null;
-    return this.findUserById(sess.userId) ?? null;
+    const createdMs = Date.parse(sess.createdAt);
+    if (Number.isNaN(createdMs) || Date.now() - createdMs > SESSION_MAX_AGE_MS) {
+      this.deleteSession(sessionId);
+      return null;
+    }
+    return this.findUserById(sess.userId);
   }
 
   public deleteSession(sessionId: string | undefined): void {
@@ -159,6 +194,10 @@ export class VenusStore {
     return this.db.services;
   }
 
+  public findServiceById(serviceId: string): ServiceDef | null {
+    return this.db.services.find((s) => s.id === serviceId) ?? null;
+  }
+
   public findPatientContext(patientId: string): { service: ServiceDef; patient: PatientRecord } | null {
     for (const service of this.db.services) {
       const patient = service.patients.find((p) => p.id === patientId);
@@ -167,7 +206,62 @@ export class VenusStore {
     return null;
   }
 
-  public getArchivedPatients() {
+  public admitPatient(service: ServiceDef, patient: PatientRecord): void {
+    service.patients.unshift(patient);
+    this.save();
+  }
+
+  public transferPatientRecord(
+    fromService: ServiceDef,
+    toService: ServiceDef,
+    patient: PatientRecord,
+    targetRoom: string,
+    authorName: string
+  ): void {
+    if (fromService.id !== toService.id) {
+      fromService.patients = fromService.patients.filter((p) => p.id !== patient.id);
+      toService.patients.unshift(patient);
+    }
+    patient.bed = targetRoom;
+    prependClinicalUpdate(patient, {
+      id: `cu-tr-${randomUUID().slice(0, 8)}`,
+      time: 'Aujourd’hui · À l’instant',
+      author: authorName,
+      note: `Transfert effectué vers ${toService.name} · ${targetRoom}.`,
+      attachments: []
+    });
+    this.save();
+  }
+
+  public dischargePatientRecord(
+    service: ServiceDef,
+    patient: PatientRecord,
+    reason: string,
+    note: string,
+    authorName: string
+  ): ArchivedPatient {
+    service.patients = service.patients.filter((p) => p.id !== patient.id);
+    prependClinicalUpdate(patient, {
+      id: `cu-dis-${randomUUID().slice(0, 8)}`,
+      time: 'Aujourd’hui · Clôture',
+      author: authorName,
+      note: `Sortie du service (${reason})${note ? ` — ${note}` : ''}.`,
+      attachments: []
+    });
+    const archived: ArchivedPatient = {
+      id: `arch-${randomUUID().slice(0, 8)}`,
+      serviceId: service.id,
+      serviceName: service.name,
+      dischargedAt: 'Aujourd’hui',
+      reason,
+      patient
+    };
+    this.db.archivedPatients.unshift(archived);
+    this.save();
+    return archived;
+  }
+
+  public getArchivedPatients(): ArchivedPatient[] {
     return this.db.archivedPatients;
   }
 
@@ -175,8 +269,9 @@ export class VenusStore {
     return this.db.whatsapp;
   }
 
-  public getCustomAlerts() {
-    return this.db.customAlerts;
+  public addCustomAlert(alert: CustomAlert): void {
+    this.db.customAlerts.unshift(alert);
+    this.save();
   }
 
   public getDismissedAlertIds(): Set<string> {
@@ -307,10 +402,14 @@ export class VenusStore {
     this.save();
   }
 
-  public getUserStaffChats(userId: string): Record<string, StaffChatMessage[]> {
-    if (!this.db.staffChatsByUser[userId]) {
-      this.db.staffChatsByUser[userId] = {};
-    }
-    return this.db.staffChatsByUser[userId];
+  /** Read-only access to a user's Staff AI chats (never mutates DB state). */
+  public getUserStaffChats(userId: string): Readonly<Record<string, StaffChatMessage[]>> {
+    return this.db.staffChatsByUser[userId] ?? {};
+  }
+
+  /** Returns or initializes a persisted chat thread array for writes. */
+  public ensureUserStaffChatThread(userId: string, patientId: string): StaffChatMessage[] {
+    const userChats = this.db.staffChatsByUser[userId] ?? (this.db.staffChatsByUser[userId] = {});
+    return userChats[patientId] ?? (userChats[patientId] = []);
   }
 }

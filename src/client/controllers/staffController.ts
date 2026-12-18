@@ -1,10 +1,14 @@
 import { AI_PROVIDERS } from '../../shared/providers.js';
 import type { AttachmentItem, StaffProviderId } from '../../shared/types.js';
-import { api } from '../api.js';
+import { ApiError, api } from '../api.js';
 import { escapeHtml, readFileAsDataUrl, setSelectOptions } from '../dom.js';
-import { clientState } from '../state.js';
-import type { ActionHandler } from './authController.js';
+import { clientState, type ActionHandler } from '../state.js';
 import { refreshWorkspace, renderApp, renderModalRoot, showToast } from './renderController.js';
+
+function parseProviderId(raw: string | undefined, fallback: StaffProviderId = 'deepseek'): StaffProviderId {
+  if (raw && raw in AI_PROVIDERS) return raw as StaffProviderId;
+  return fallback;
+}
 
 export async function openStaffView(patientId?: string): Promise<void> {
   const { nav, staff } = clientState;
@@ -41,6 +45,10 @@ export async function sendStaffMessage(customPrompt?: string): Promise<void> {
     staff.chats[pid] = res.messages;
     staff.draftAttachments = [];
   } catch (err) {
+    if (err instanceof ApiError && err.messages) {
+      staff.chats[pid] = err.messages;
+    }
+    if (input && customPrompt === undefined) input.value = raw;
     showToast(err instanceof Error ? err.message : 'Erreur IA.');
   } finally {
     staff.busy = false;
@@ -53,7 +61,7 @@ export async function sendStaffMessage(customPrompt?: string): Promise<void> {
 export const staffActions: Record<string, ActionHandler> = {
   'open-staff': () => openStaffView(),
   'setup-provider': (target) => {
-    clientState.staff.setupProvider = (target.dataset.provider as StaffProviderId) || 'deepseek';
+    clientState.staff.setupProvider = parseProviderId(target.dataset.provider);
     clientState.staff.setupError = '';
     renderApp();
   },
@@ -117,8 +125,8 @@ export const staffActions: Record<string, ActionHandler> = {
 };
 
 export function handleModalProviderChange(select: HTMLSelectElement): void {
-  const prov = select.value as StaffProviderId;
-  const meta = AI_PROVIDERS[prov] || AI_PROVIDERS.custom;
+  const prov = parseProviderId(select.value, 'custom');
+  const meta = AI_PROVIDERS[prov];
   const modelSel = document.getElementById('modal-model-select') as HTMLSelectElement | null;
   const wrap = document.getElementById('modal-custom-model-wrap');
   const urlInp = document.getElementById('modal-base-url') as HTMLInputElement | null;
@@ -179,7 +187,7 @@ function resolveModelSelection(
 
 export async function handleStaffSetupSubmit(): Promise<void> {
   const { staff } = clientState;
-  const prov = staff.setupProvider || 'deepseek';
+  const prov = parseProviderId(staff.setupProvider);
   const meta = AI_PROVIDERS[prov];
   const customVal = readInputValue('setup-custom-model');
   const model = resolveModelSelection(prov, readInputValue('setup-model-select'), customVal, meta.defaultModel);
@@ -209,7 +217,7 @@ export async function handleStaffSetupSubmit(): Promise<void> {
 }
 
 export async function handleModalStaffPromptSubmit(): Promise<void> {
-  const prov = readInputValue('modal-provider-select') as StaffProviderId;
+  const prov = parseProviderId(readInputValue('modal-provider-select'), clientState.staff.config.provider);
   const meta = AI_PROVIDERS[prov];
   const sel = document.getElementById('modal-model-select') as HTMLSelectElement | null;
   const presetVal = sel && !sel.classList.contains('hidden') ? sel.value : '';
