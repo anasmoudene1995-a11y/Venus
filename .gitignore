@@ -2,4 +2,9 @@ Thumbs.db
 .DS_Store
 node_modules/
 dist/
+data/
+public/app.js
+public/styles.css
 .env
+.desloppify/
+scorecard.png

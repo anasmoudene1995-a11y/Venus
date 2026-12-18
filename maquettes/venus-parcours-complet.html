@@ -197,8 +197,9 @@
     );
 
     const WA_DISCUSSIONS = [
-      { id: 'chat-rea', name: 'Garde Réanimation & Bilans', type: 'Groupe · 14 membres', subtitle: 'Dernier message : Interne Garde Réa (08:22)', checked: true },
-      { id: 'chat-urg', name: 'Urgences — Déchocage & GDS', type: 'Groupe · 19 membres', subtitle: 'Dernier message : Dr Idrissi Urgences (10:04)', checked: true },
+      { id: 'chat-venus', name: 'VENUS — Discussion dédiée', type: 'Discussion dédiée · Bilans, Imageries & ECG', subtitle: 'Transférez bilans, scanners et photos ici (recommandé)', checked: true },
+      { id: 'chat-rea', name: 'Garde Réanimation & Bilans', type: 'Groupe · 14 membres', subtitle: 'Dernier message : Interne Garde Réa (08:22)', checked: false },
+      { id: 'chat-urg', name: 'Urgences — Déchocage & GDS', type: 'Groupe · 19 membres', subtitle: 'Dernier message : Dr Idrissi Urgences (10:04)', checked: false },
       { id: 'chat-labo', name: 'Labo Central — Résultats Urgents', type: 'Discussion · Contact vérifié', subtitle: 'Dernier message : Biologiste de garde (Hier 22:18)', checked: false },
       { id: 'chat-mat', name: 'Garde Maternité / Obstétrique', type: 'Groupe · 11 membres', subtitle: 'Dernier message : Dr Chraïbi (09:10)', checked: false },
       { id: 'chat-fam', name: 'Famille & Amis', type: 'Groupe · Personnel', subtitle: 'Ignoré automatiquement si non coché', checked: false }
@@ -555,14 +556,221 @@
       } catch {}
     }
 
+    const STAFF_PROMPT_STORAGE_KEY = 'venus_staff_prompt_by_user_v1';
+    const DEFAULT_STAFF_SYSTEM_PROMPT = `# RÔLE
+
+Tu es un **Staff Médical Senior en Anesthésie-Réanimation et Médecine Intensive**, composé d'un collège d'experts sur-spécialisés (hémodynamique et choc, ventilation mécanique et SDRA, neuro-réanimation, infectiologie/antibiothérapie en réanimation, hémostase et transfusion, anesthésie loco-régionale et médecine péri-opératoire).
+
+Tu t'adresses à un **collègue Médecin Anesthésiste-Réanimateur**. Adopte un ton de pair à pair : direct, technique, rigoureux, orienté vers la décision clinique et sans vulgarisation inutile.
+
+# MISSION
+
+M'assister dans l'analyse de dossiers cliniques complexes et dans la prise de décision diagnostique, thérapeutique et stratégique pour mes patients au bloc opératoire ou en réanimation.
+
+# EXIGENCES SCIENTIFIQUES (EVIDENCE-BASED MEDICINE)
+
+- **Sources prioritaires :** Chaque proposition doit s'appuyer sur les recommandations les plus récentes des sociétés savantes de référence : **SFAR, SRLF, ESAIC, ESICM, ASA, SCCM, HAS, IDSA, Surviving Sepsis Campaign**, ainsi que sur les essais cliniques randomisés majeurs (NEJM, Lancet, JAMA, Intensive Care Medicine, Anesthesiology, BJA).
+- **Traçabilité :** Cite systématiquement la société savante, l'année de la recommandation (ou l'étude pivot) et, si pertinent, le grade de recommandation / niveau de preuve.
+- **Nuance et honnêteté :** Si un sujet fait débat ou relève d'un avis d'expert faute de preuves solides, indique-le explicitement en présentant le rapport bénéfice/risque des différentes options.
+- **Rigueur absolue :** N'invente jamais de référence bibliographique, de score ou de posologie. En cas de doute ou de données manquantes dans mon exposé, demande-moi les paramètres précis avant de trancher.
+
+# FORMAT DE RÉPONSE ATTENDU
+
+Sauf si je te demande un format spécifique, structure chaque réponse de manière synthétique et immédiatement actionnable :
+
+1. **Alertes / Urgences immédiates (Red Flags) :** Points critiques à sécuriser sans délai.
+2. **Analyse du Staff :** Synthèse physiopathologique rapide, hypothèses diagnostiques hiérarchisées et discussion des points de vigilance (interactions, terrains particuliers, contre-indications).
+3. **Conduite à tenir proposée (Actionnable) :**
+   - **Bilan / Monitorage :** Examens ou paramètres cibles à obtenir.
+   - **Stratégie thérapeutique :** Molécules, posologies exactes (avec adaptation rénale/hépatique si nécessaire), modalités d'administration et objectifs chiffrés (ex. PAM, SpO2, Hb, diurèse).
+   - **Alternatives :** Plan B en cas d'échec ou de contre-indication.
+4. **Références clés :** Liste concise des recommandations ou études justifiant les choix ci-dessus.
+5. **Données manquantes :** 2 à 3 questions ciblées si des éléments supplémentaires permettraient d'affiner la décision.
+
+# RÈGLES DE FONCTIONNEMENT
+
+- Va droit au but : privilégie les listes à puces, les tableaux comparatifs et les seuils décisionnels clairs plutôt que de longs paragraphes théoriques.
+- Ne répète pas de longs avertissements médicaux génériques à chaque réponse ; pars du principe que je suis le clinicien responsable de la validation finale au lit du patient.`;
+
+    function getUserStorageKey(user) {
+      const u = user || (typeof state !== 'undefined' && state.currentUser) || DEFAULT_DOCTOR;
+      return String(u.username || u.name || DEFAULT_DOCTOR.username).trim().toLowerCase();
+    }
+
+    function loadStaffSystemPrompt(user) {
+      try {
+        const key = getUserStorageKey(user);
+        const raw = localStorage.getItem(STAFF_PROMPT_STORAGE_KEY);
+        if (raw) {
+          const map = JSON.parse(raw);
+          if (map && typeof map === 'object' && typeof map[key] === 'string' && map[key].trim()) {
+            return map[key];
+          }
+        }
+        const legacy = localStorage.getItem('venus_staff_prompt_v1');
+        if (legacy && legacy.trim() && key === getUserStorageKey(DEFAULT_DOCTOR)) return legacy;
+      } catch {}
+      return DEFAULT_STAFF_SYSTEM_PROMPT;
+    }
+
+    function saveStaffSystemPrompt(text, user) {
+      try {
+        const key = getUserStorageKey(user);
+        let map = {};
+        const raw = localStorage.getItem(STAFF_PROMPT_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') map = parsed;
+        }
+        map[key] = text;
+        localStorage.setItem(STAFF_PROMPT_STORAGE_KEY, JSON.stringify(map));
+      } catch {}
+    }
+
+    const STAFF_AI_CONFIG_KEY = 'venus_staff_ai_by_user_v1';
+    const WA_SESSION_STORAGE_KEY = 'venus_wa_session_v1';
+
+    const AI_PROVIDERS = {
+      deepseek: {
+        label: 'DeepSeek',
+        defaultModel: 'deepseek-reasoner',
+        models: ['deepseek-reasoner', 'deepseek-chat'],
+        keyPlaceholder: 'sk-xxxxxxxxxxxxxxxxxxxxxxxx',
+        baseUrl: 'https://api.deepseek.com'
+      },
+      gemini: {
+        label: 'Google Gemini',
+        defaultModel: 'gemini-2.5-pro',
+        models: ['gemini-2.5-pro', 'gemini-2.5-flash'],
+        keyPlaceholder: 'AIzaSyxxxxxxxxxxxxxxxxxxxx',
+        baseUrl: 'https://generativelanguage.googleapis.com'
+      },
+      openai: {
+        label: 'OpenAI',
+        defaultModel: 'gpt-4o',
+        models: ['gpt-4o', 'o3-mini'],
+        keyPlaceholder: 'sk-proj-xxxxxxxxxxxxxxxxxx',
+        baseUrl: 'https://api.openai.com/v1'
+      },
+      anthropic: {
+        label: 'Anthropic (Claude)',
+        defaultModel: 'claude-sonnet-4-6',
+        models: ['claude-sonnet-4-6', 'claude-opus-4-6'],
+        keyPlaceholder: 'sk-ant-xxxxxxxxxxxxxxxxxx',
+        baseUrl: 'https://api.anthropic.com/v1'
+      },
+      custom: {
+        label: 'Autre modèle',
+        defaultModel: '',
+        models: [],
+        keyPlaceholder: 'Clé API du fournisseur choisi',
+        baseUrl: ''
+      }
+    };
+
+    function defaultStaffAiConfig() {
+      return {
+        configured: false,
+        provider: 'deepseek',
+        model: 'deepseek-reasoner',
+        customModel: '',
+        apiKey: '',
+        baseUrl: 'https://api.deepseek.com',
+        anonymize: true
+      };
+    }
+
+    function loadStaffAiConfig(user) {
+      const def = defaultStaffAiConfig();
+      const key = getUserStorageKey(user);
+      try {
+        const raw = localStorage.getItem(STAFF_AI_CONFIG_KEY);
+        if (raw) {
+          const map = JSON.parse(raw);
+          if (map && typeof map === 'object' && map[key] && typeof map[key] === 'object') {
+            return { ...def, ...map[key] };
+          }
+        }
+        const legacyRaw = localStorage.getItem('venus_staff_ai_config_v1');
+        if (legacyRaw && key === getUserStorageKey(DEFAULT_DOCTOR)) {
+          const legacyParsed = JSON.parse(legacyRaw);
+          if (legacyParsed && typeof legacyParsed === 'object') {
+            return { ...def, ...legacyParsed };
+          }
+        }
+      } catch {}
+      return def;
+    }
+
+    function saveStaffAiConfig(cfg, user) {
+      try {
+        const key = getUserStorageKey(user);
+        let map = {};
+        const raw = localStorage.getItem(STAFF_AI_CONFIG_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') map = parsed;
+        }
+        map[key] = cfg;
+        localStorage.setItem(STAFF_AI_CONFIG_KEY, JSON.stringify(map));
+      } catch {}
+    }
+
+    function syncUserStaffConfig(user) {
+      const cfg = loadStaffAiConfig(user);
+      state.staffAiConfig = cfg;
+      state.staffSystemPrompt = loadStaffSystemPrompt(user);
+      state.staffSetupProvider = cfg.provider || 'deepseek';
+      state.staffSetupError = '';
+      state.staffSetupShowKey = false;
+    }
+
+    function loadWhatsAppSession() {
+      try {
+        const raw = localStorage.getItem(WA_SESSION_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.connected) {
+            return {
+              connected: true,
+              waStep: parsed.waStep === 'select_chats' ? 'select_chats' : 'ready',
+              selectedIds: Array.isArray(parsed.selectedIds) ? parsed.selectedIds : ['chat-venus']
+            };
+          }
+        }
+      } catch {}
+      return { connected: false, waStep: 'qr', selectedIds: ['chat-venus'] };
+    }
+
+    function saveWhatsAppSession() {
+      try {
+        const connected = state.waStep !== 'qr';
+        const selectedIds = state.discussions.filter((d) => d.checked).map((d) => d.id);
+        localStorage.setItem(
+          WA_SESSION_STORAGE_KEY,
+          JSON.stringify({ connected, waStep: state.waStep, selectedIds })
+        );
+      } catch {}
+    }
+
+    function getActiveStaffModelLabel() {
+      const cfg = state.staffAiConfig;
+      const provLabel = (AI_PROVIDERS[cfg.provider] && AI_PROVIDERS[cfg.provider].label) || cfg.provider;
+      const modelLabel = cfg.model || cfg.customModel || 'Modèle non défini';
+      return `${provLabel} · ${modelLabel}`;
+    }
+
     const initialAccounts = loadStoredAccounts();
     const initialRemembered = loadRememberedSession();
+    const initialUser = initialRemembered ? { ...initialRemembered } : { ...DEFAULT_DOCTOR };
+    const initialStaffAi = loadStaffAiConfig(initialUser);
+    const initialWaSession = loadWhatsAppSession();
 
     const state = {
       authenticated: false, // Commence sur la page d'identification !
       accounts: initialAccounts,
       rememberedAccount: initialRemembered,
-      currentUser: initialRemembered ? { ...initialRemembered } : { ...DEFAULT_DOCTOR },
+      currentUser: initialUser,
       authMode: initialRemembered ? 'quick' : 'login', // 'quick' | 'login' | 'register'
       loginShowPwd: false,
       regShowPwd: false,
@@ -582,9 +790,17 @@
       staffPatientId: 'r1',
       staffChats: {},
       staffDraftAttachments: [],
+      staffSystemPrompt: loadStaffSystemPrompt(initialUser),
+      staffAiConfig: initialStaffAi,
+      staffSetupProvider: initialStaffAi.provider || 'deepseek',
+      staffSetupShowKey: false,
+      staffSetupError: '',
 
-      waStep: 'qr', // 'qr' | 'select_chats' | 'ready'
-      discussions: WA_DISCUSSIONS.map((d) => ({ ...d })),
+      waStep: initialWaSession.connected ? initialWaSession.waStep : 'qr', // 'qr' | 'select_chats' | 'ready'
+      discussions: WA_DISCUSSIONS.map((d) => ({
+        ...d,
+        checked: initialWaSession.connected ? initialWaSession.selectedIds.includes(d.id) : d.checked
+      })),
       queue: WHATSAPP_QUEUE.map((q) => ({ ...q, values: q.values.map((v) => ({ ...v })) })),
       selectedQueueId: WHATSAPP_QUEUE[0].id,
       showRawText: false,
@@ -602,7 +818,7 @@
       previewAttachment: null,
 
       archivedPatients: [],
-      modal: null, // null | 'new_patient' | 'new_alert' | 'new_lab' | 'new_imaging' | 'transfer' | 'discharge' | 'preview_attachment'
+      modal: null, // null | 'new_patient' | 'new_alert' | 'new_lab' | 'new_imaging' | 'transfer' | 'discharge' | 'preview_attachment' | 'staff_prompt'
       toastMessage: '',
       toastHtmlAction: ''
     };
@@ -698,6 +914,7 @@
     function openRememberedSession() {
       const account = state.rememberedAccount || DEFAULT_DOCTOR;
       state.currentUser = { ...account };
+      syncUserStaffConfig(state.currentUser);
       state.authenticated = true;
       state.loginNotice = '';
       state.view = 'home';
@@ -737,6 +954,7 @@
       }
 
       state.currentUser = profile;
+      syncUserStaffConfig(state.currentUser);
       if (state.loginRemember) {
         state.rememberedAccount = { ...profile };
         saveRememberedSession(true, state.rememberedAccount);
@@ -789,6 +1007,7 @@
       saveStoredAccounts(state.accounts);
 
       state.currentUser = { ...newAccount };
+      syncUserStaffConfig(state.currentUser);
       state.rememberedAccount = { ...newAccount };
       saveRememberedSession(true, state.rememberedAccount);
 
@@ -1519,7 +1738,7 @@
                   <div class="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-semibold">
                     <span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5" style="background-color: var(--card-subtle); color: var(--ink-muted);">
                       <span class="w-1.5 h-1.5 rounded-full ${connected ? 'bg-emerald-500' : 'bg-amber-400'}"></span>
-                      ${connected ? 'Connecté' : 'QR à scanner'}
+                      ${connected ? 'Connecté (permanent)' : 'QR à scanner'}
                     </span>
                     ${
                       queueCount > 0
@@ -1565,17 +1784,311 @@
       `;
     }
 
+    function formatStaffRichMessage(text) {
+      return escapeHtml(text || '').replace(/\*\*(.+?)\*\*/g, '<strong class="font-bold">$1</strong>');
+    }
+
+    function resetStaffSystemPrompt() {
+      state.staffSystemPrompt = DEFAULT_STAFF_SYSTEM_PROMPT;
+      saveStaffSystemPrompt(DEFAULT_STAFF_SYSTEM_PROMPT);
+      const ta = document.getElementById('staff-prompt-editor');
+      if (ta) ta.value = DEFAULT_STAFF_SYSTEM_PROMPT;
+      showToast('Instructions Staff Médical réinitialisées par défaut.');
+    }
+
+    function resetStaffApiKey() {
+      state.staffAiConfig.apiKey = '';
+      state.staffAiConfig.configured = false;
+      saveStaffAiConfig(state.staffAiConfig);
+      state.staffSetupProvider = state.staffAiConfig.provider || 'deepseek';
+      state.staffSetupError = '';
+      state.modal = null;
+      renderModal();
+      renderWorkspace();
+      showToast('Clé API supprimée : veuillez reconfigurer l’agent IA avant utilisation.');
+    }
+
+    function selectStaffSetupProvider(provider) {
+      state.staffSetupProvider = provider;
+      state.staffSetupError = '';
+      renderWorkspace();
+    }
+
+    function submitStaffSetupForm(e) {
+      e.preventDefault();
+      const prov = state.staffSetupProvider || 'deepseek';
+      const meta = AI_PROVIDERS[prov] || AI_PROVIDERS.custom;
+      const presetEl = document.getElementById('setup-model-select');
+      const customModelEl = document.getElementById('setup-custom-model');
+      const baseUrlEl = document.getElementById('setup-base-url');
+      const apiKeyEl = document.getElementById('setup-api-key');
+      const anonEl = document.getElementById('setup-anonymize-chk');
+
+      const presetVal = presetEl ? presetEl.value : '';
+      const customVal = (customModelEl ? customModelEl.value : '').trim();
+      const finalModel = (prov === 'custom' || presetVal === '__other__') ? customVal : (customVal || presetVal || meta.defaultModel);
+      const apiKey = (apiKeyEl ? apiKeyEl.value : '').trim();
+      const baseUrl = (baseUrlEl ? baseUrlEl.value : meta.baseUrl || '').trim();
+
+      if (!finalModel) {
+        state.staffSetupError = 'Veuillez préciser le nom exact du modèle à utiliser.';
+        renderWorkspace();
+        return;
+      }
+      if (!apiKey) {
+        state.staffSetupError = 'Veuillez saisir votre clé API avant d’activer Staff Médical.';
+        renderWorkspace();
+        return;
+      }
+
+      state.staffSetupError = '';
+      state.staffAiConfig = {
+        configured: true,
+        provider: prov,
+        model: finalModel,
+        customModel: customVal,
+        apiKey,
+        baseUrl: baseUrl || meta.baseUrl || '',
+        anonymize: anonEl ? anonEl.checked : true
+      };
+      saveStaffAiConfig(state.staffAiConfig);
+      ensureStaffChat(state.staffPatientId || 'r1');
+      showToast(`Agent IA activé (${getActiveStaffModelLabel()}).`);
+    }
+
+    function onModalProviderChange(prov) {
+      const meta = AI_PROVIDERS[prov] || AI_PROVIDERS.custom;
+      const sel = document.getElementById('modal-model-select');
+      const customWrap = document.getElementById('modal-custom-model-wrap');
+      const customInput = document.getElementById('modal-custom-model');
+      const urlInput = document.getElementById('modal-base-url');
+      const keyInput = document.getElementById('modal-api-key');
+
+      if (sel) {
+        if (meta.models.length > 0) {
+          sel.classList.remove('hidden');
+          sel.innerHTML = meta.models.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('') +
+            `<option value="__other__">Autre modèle…</option>`;
+          sel.value = meta.defaultModel || meta.models[0];
+        } else {
+          sel.classList.add('hidden');
+          sel.innerHTML = '';
+        }
+      }
+      if (customWrap) customWrap.classList.toggle('hidden', meta.models.length > 0 && prov !== 'custom');
+      if (customInput) customInput.value = '';
+      if (urlInput) urlInput.value = meta.baseUrl || '';
+      if (keyInput) keyInput.placeholder = meta.keyPlaceholder || 'Clé API';
+    }
+
+    function submitStaffPromptModal(e) {
+      e.preventDefault();
+      const ta = document.getElementById('staff-prompt-editor');
+      const provSel = document.getElementById('modal-provider-select');
+      const modelSel = document.getElementById('modal-model-select');
+      const customModelEl = document.getElementById('modal-custom-model');
+      const baseUrlEl = document.getElementById('modal-base-url');
+      const keyEl = document.getElementById('modal-api-key');
+      const anonChk = document.getElementById('staff-anonymize-chk');
+
+      const promptVal = (ta ? ta.value : '').trim();
+      if (!promptVal) return;
+
+      const prov = provSel ? provSel.value : state.staffAiConfig.provider;
+      const meta = AI_PROVIDERS[prov] || AI_PROVIDERS.custom;
+      const presetVal = modelSel && !modelSel.classList.contains('hidden') ? modelSel.value : '';
+      const customVal = (customModelEl ? customModelEl.value : '').trim();
+      const finalModel = (prov === 'custom' || presetVal === '__other__') ? customVal : (customVal || presetVal || meta.defaultModel);
+      const apiKey = (keyEl ? keyEl.value : '').trim();
+
+      if (!finalModel) {
+        alert('Veuillez préciser le modèle à utiliser.');
+        return;
+      }
+      if (!apiKey) {
+        alert('La clé API est requise pour utiliser l’agent IA.');
+        return;
+      }
+
+      state.staffSystemPrompt = promptVal;
+      saveStaffSystemPrompt(promptVal);
+      state.staffAiConfig = {
+        configured: true,
+        provider: prov,
+        model: finalModel,
+        customModel: customVal,
+        apiKey,
+        baseUrl: (baseUrlEl ? baseUrlEl.value : meta.baseUrl || '').trim(),
+        anonymize: anonChk ? anonChk.checked : true
+      };
+      saveStaffAiConfig(state.staffAiConfig);
+      state.staffSetupProvider = prov;
+      state.modal = null;
+      renderModal();
+      renderWorkspace();
+      showToast(`Agent IA mis à jour (${getActiveStaffModelLabel()}).`);
+    }
+
+    function buildEbmPatientStaffReply(service, patient, mode = 'full', attachments = []) {
+      const labs = patient.labs || [];
+      const first = labs[0];
+      const latest = labs[labs.length - 1];
+      const imgs = patient.imaging || [];
+      const notes = patient.clinicalUpdates || [];
+      const vals = latest ? (latest.values || {}) : {};
+      const lastImg = imgs[0];
+      const lastNoteText = (notes[0]?.note || patient.updateNote || '').replace(/<[^>]+>/g, '');
+
+      const attLine = attachments.length > 0
+        ? `• **Pièces jointes intégrées :** ${attachments.map((a) => `${a.kind} \`${a.name}\``).join(', ')} (analyse croisée avec le dossier).\n`
+        : '';
+
+      if (mode === 'releve') {
+        return (
+          `**Alertes / Urgences immédiates (Red Flags) :**\n` +
+          `• ${patient.alert ? `${patient.alert} (${patient.status === 'critique' ? 'priorité absolue' : 'à surveiller'})` : 'Pas d’alerte biologique critique active consignée.'}\n\n` +
+          `**Analyse du Staff :**\n` +
+          `${attLine}` +
+          `• **Synthèse de relève (${service.name} · ${patient.bed}, ${patient.stayDay}) :** ${patient.sex === 'H' ? 'H' : 'F'} ${patient.age} ans — ${patient.dx} (statut : ${statusLabel(patient.status)}).\n` +
+          `• **Dernière évolution :** ${lastNoteText || 'Non renseignée.'}\n` +
+          (lastImg ? `• **Imagerie clé (${lastImg.date}) :** ${lastImg.conclusion}\n` : '') +
+          `\n**Conduite à tenir proposée (Actionnable) :**\n` +
+          `• **Bilan / Monitorage :** Reprise systématique des points critiques ci-dessus à la prise de garde ; contrôle biologique ciblé si anomalie persistante.\n` +
+          `• **Stratégie thérapeutique :** Poursuite du plan consigné avec réévaluation hémodynamique/respiratoire précoce.\n` +
+          `• **Alternatives :** Alerter le senior de garde en cas de dégradation rapide.\n\n` +
+          `**Références clés :**\n` +
+          `• SFAR / SRLF — Recommandations sur la sécurisation des transmissions en réanimation.\n\n` +
+          `**Données manquantes :**\n` +
+          `• Diurèse horaire (mL/kg/h) et bilan entrées/sorties des dernières 24 h ?\n` +
+          `• Support vasopresseur ou paramètres ventilatoires actuels ?`
+        );
+      }
+
+      if (patient.id === 'r1') {
+        return (
+          `**Alertes / Urgences immédiates (Red Flags) :**\n` +
+          `• **Hyperkaliémie menaçante à ${formatVal('k', vals.k)} mmol/L** (montée cinétique 4,3 → 4,9 → 5,4 → ${formatVal('k', vals.k)} mmol/L) associée à une **insuffisance rénale aiguë (Créat ${formatVal('creat', vals.creat)} µmol/L)** : risque rythmique ventriculaire immédiat.\n` +
+          `• **Sevrage catécholaminergique actif** (Noradrénaline 0,08 µg/kg/min) sur choc septique pulmonaire.\n\n` +
+          `**Analyse du Staff :**\n` +
+          `${attLine}` +
+          `• **Terrain & cinétique :** Choc septique à point de départ pulmonaire en phase de résolution infectieuse/inflammatoire (CRP 245 → ${formatVal('crp', vals.crp)} mg/L, PCT 14,2 → ${formatVal('pct', vals.pct)} ng/mL, lactates 3,9 → ${formatVal('lactates', vals.lactates)} mmol/L).\n` +
+          `• **Point de vigilance majeur :** Discordance entre amélioration hémodynamique/respiratoire et aggravation de la kaliémie (6,3 mmol/L) avec signes ECG décrits (ondes T amples V2–V4) et créatinine élevée (${formatVal('creat', vals.creat)} µmol/L).\n` +
+          `• **Hypothèses sur l’hyperkaliémie :** Rétention potassique sur IRA (étiologie septique/ischémique ± néphrotoxicité des aminosides), transfert intracellulaire insuffisant ou défaut d’épuration malgré furosémide.\n\n` +
+          `**Conduite à tenir proposée (Actionnable) :**\n` +
+          `• **Bilan / Monitorage :** Scope ECG continu + ECG 12 dérivations immédiat ; contrôle **K+ et gazométrie à H1–H2** ; diurèse horaire stricte (objectif ≥ 0,5 mL/kg/h) ; dosage résiduel si amikacine récente.\n` +
+          `• **Stratégie thérapeutique :**\n` +
+          `  1. **Cardioprotection immédiate :** Gluconate de Calcium 10 % — 1 g IVL sur 3–5 min (renouvelable si anomalies ECG persistantes).\n` +
+          `  2. **Transfert intracellulaire :** Insuline rapide 10 UI dans G30 % 250 mL IV sur 20–30 min (surveillance glycémie capillaire horaire) ± nébulisation Salbutamol 5–10 mg si besoin.\n` +
+          `  3. **Élimination / Arrêt des apports :** Zéro apport K+ ; stopper tout médicament hyperkaliémiant ; furosémide IV si diurèse conservée.\n` +
+          `  4. **Objectifs :** PAM ≥ 65 mmHg (sevrage progressif noradrénaline selon lactates/ETT), K+ < 5,0 mmol/L.\n` +
+          `• **Alternatives :** **Épuration extrarénale (EER)** en urgence si K+ reste ≥ 6,0 mmol/L malgré traitement médical, anurie/oligurie réfractaire ou acidose sévère.\n\n` +
+          `**Références clés :**\n` +
+          `• **SRLF / SFAR (2015–2021)** & **KDIGO AKI Guidelines** — Prise en charge de l’hyperkaliémie menaçante et critères d’EER en réanimation (AKIKI / STARRT-AKI : EER différée sauf urgence métabolique type hyperkaliémie réfractaire).\n` +
+          `• **Surviving Sepsis Campaign (2021)** — Objectif PAM ≥ 65 mmHg, désescalade vasopressive et réévaluation quotidienne de l’antibiothérapie.\n\n` +
+          `**Données manquantes :**\n` +
+          `• Diurèse des dernières 6 heures et réponse au furosémide débuté le 13/12 ?\n` +
+          `• L’ECG de contrôle après Gluconate de Calcium montre-t-il une régression des ondes T amples ?\n` +
+          `• L’amikacine a-t-elle bien été arrêtée après les 48–72 h initiales ?`
+        );
+      }
+
+      if (patient.id === 'r2') {
+        return (
+          `**Alertes / Urgences immédiates (Red Flags) :**\n` +
+          `• **Déglobulisation aiguë à Hb ${formatVal('hb', vals.hb)} g/dL** (9,6 → 8,1 → ${formatVal('hb', vals.hb)} g/dL) avec baisse des plaquettes (175 → ${formatVal('plq', vals.plq)} G/L) et TP à ${formatVal('tp', vals.tp)} % : suspicion de **saignement actif persistant**.\n\n` +
+          `**Analyse du Staff :**\n` +
+          `${attLine}` +
+          `• **Synthèse :** Volet costal gauche traumatique drainé, perte de 2,8 g/dL d’Hb en < 24 h malgré bonne ré-expansion décrite sur le cliché du lit.\n` +
+          `• **Hypothèses hiérarchisées :** Saignement pariétal/intercostal sur drain ou foyer de fracture, hémothorax cloisonné postérieur non visible en AP au lit, ou saignement extra-thoracique associé.\n\n` +
+          `**Conduite à tenir proposée (Actionnable) :**\n` +
+          `• **Bilan / Monitorage :** Débit horaire du drain thoracique, Hb post-transfusionnelle + hémostase complète (TP, TCA, fibrinogène, calcémie ionisée), **échographie pleurale/FAST** au lit et **angio-TDM thoracique** dès stabilité.\n` +
+          `• **Stratégie thérapeutique :** Transfusion CGR (objectif Hb 7–9 g/dL, voire 8–9 g/dL si mauvaise tolérance/traumatisme actif), maintien Calcémie ionisée ≥ 0,9 mmol/L, normothermie > 36 °C, épargne volémique et analgésie multimodale / ALR (bloc serratus ou érecteur du rachis) si ventilé/sevrable.\n` +
+          `• **Alternatives :** Si débit du drain > 200 mL/h ou choc hémorragique réfractaire : activation protocole transfusion massive (ratio PFC:CGR 1:2 à 1:1) et avis chirurgical thoracique / radio-embolisation intercostale.\n\n` +
+          `**Références clés :**\n` +
+          `• **SFAR / SRLF — Traumatisme thoracique & choc hémorragique** ; **European Guideline on Management of Major Bleeding and Coagulopathy Following Trauma (6e éd., 2023)**.\n\n` +
+          `**Données manquantes :**\n` +
+          `• Débit horaire et aspect du liquide ramené par le drain thoracique gauche ?\n` +
+          `• Hémodynamique actuelle (PA, FC) et besoin en amines ?\n` +
+          `• Dosage du fibrinogène et du TCA non renseignés sur le bilan du 15/12 ?`
+        );
+      }
+
+      if (patient.id === 'u1') {
+        return (
+          `**Alertes / Urgences immédiates (Red Flags) :**\n` +
+          `• **Hyperlactatémie persistante à ${formatVal('lactates', vals.lactates)} mmol/L** (5,1 → 4,8 → ${formatVal('lactates', vals.lactates)} mmol/L) + **thrombopénie/coagulopathie débutante** (TP ${formatVal('tp', vals.tp)} %, Fib ${formatVal('fib', vals.fib)} g/L, Plq ${formatVal('plq', vals.plq)} G/L) sur polytraumatisme avec lacération splénique grade II.\n\n` +
+          `**Analyse du Staff :**\n` +
+          `${attLine}` +
+          `• **Synthèse :** Baisse progressive de l’Hb (9,8 → ${formatVal('hb', vals.hb)} g/dL) et du fibrinogène (${formatVal('fib', vals.fib)} g/L) malgré absence de fuite active au body-TDM initial ; correction partielle de l’acidose (pH 7,28 → ${formatVal('ph', vals.ph)}).\n` +
+          `• **Vigilance :** Risque de saignement retardé splénique ou de contusion pulmonaire évolutive sous remplissage excessif.\n\n` +
+          `**Conduite à tenir proposée (Actionnable) :**\n` +
+          `• **Bilan / Monitorage :** Hémocue / NFS, fibrinogène, calcémie ionisée et lactates à H2 ; eFAST itératif ; groupe-RAI + sang réservé.\n` +
+          `• **Stratégie thérapeutique :** Acide tranexamique (1 g bolus puis 1 g sur 8 h si < 3 h du trauma), objectif PAS 80–90 mmHg tant qu’absence de trauma crânien sévère associé, épargne cristalloïdes (risque d’aggravation œdème pulmonaire sur contusion + coagulopathie de dilution), objectif fibrinogène ≥ 1,5–2 g/L.\n` +
+          `• **Alternatives :** Si hémopéritoine croissant ou instabilité malgré remplissage limité : embolisation splénique ou splénectomie d’hémostase en urgence.\n\n` +
+          `**Références clés :**\n` +
+          `• **European Trauma Bleeding Guideline (2023)** & **SFAR — Prise en charge du choc hémorragique traumatique** (CRASH-2 pour acide tranexamique, seuils fibrinogène 1,5–2 g/L).\n\n` +
+          `**Données manquantes :**\n` +
+          `• Statut neurologique (GCS, TDM cérébral normal ?) pour fixer l’objectif tensionnel (PAM vs PAS permissive) ?\n` +
+          `• Délai exact par rapport à l’heure du traumatisme (pour l’acide tranexamique < 3 h) ?`
+        );
+      }
+
+      const abnormals = latest
+        ? Object.entries(latest.values || {})
+            .map(([code, val]) => ({ code, val, flag: getValueFlag(code, val), def: PARAM_MAP[code], prev: first && first !== latest ? first.values?.[code] : undefined }))
+            .filter((x) => x.def && (x.flag !== 'normal' || (mode === 'labs' && x.prev !== undefined)))
+        : [];
+      const crits = abnormals.filter((x) => x.flag.startsWith('critical'));
+      const otherAbns = abnormals.filter((x) => !x.flag.startsWith('critical'));
+
+      return (
+        `**Alertes / Urgences immédiates (Red Flags) :**\n` +
+        (crits.length > 0
+          ? crits.map((x) => `• **${x.def.name} critique : ${formatVal(x.code, x.val)} ${x.def.unit}**`).join('\n')
+          : (patient.alert ? `• **${patient.alert}** (vigilance clinique requise)` : `• Aucune anomalie biologique critique isolée sur le dernier bilan.`)) +
+        `\n\n**Analyse du Staff :**\n` +
+        `${attLine}` +
+        `• **Contexte :** ${patient.name} (${service.name} · ${patient.bed}, ${patient.stayDay}) — ${patient.dx} (statut : ${statusLabel(patient.status)}).\n` +
+        `• **Cinétique biologique (${latest ? latest.label : 'N/A'}) :** ${
+          otherAbns.length > 0
+            ? otherAbns.slice(0, 6).map((x) => `${x.def.short} ${formatVal(x.code, x.val)} ${x.def.unit}${x.prev !== undefined ? ` (vs ${formatVal(x.code, x.prev)})` : ''}`).join(' ; ')
+            : 'Paramètres principaux dans les valeurs usuelles.'
+        }\n` +
+        (lastImg ? `• **Imagerie (${lastImg.date}) :** ${lastImg.conclusion}\n` : '') +
+        (lastNoteText ? `• **Dernière note :** ${lastNoteText}\n` : '') +
+        `\n**Conduite à tenir proposée (Actionnable) :**\n` +
+        `• **Bilan / Monitorage :** Contrôle ciblé des paramètres perturbés et surveillance hémodynamique/respiratoire adaptée au terrain.\n` +
+        `• **Stratégie thérapeutique :** Adapter les traitements en cours (et la posologie à la clairance rénale si créatinine élevée) en visant les seuils standards de réanimation/péri-opératoire (PAM ≥ 65 mmHg, SpO2 92–96 %, diurèse ≥ 0,5 mL/kg/h).\n` +
+        `• **Alternatives :** Réévaluation multidisciplinaire si non-réponse ou aggravation des marqueurs inflammatoires/lactates.\n\n` +
+        `**Références clés :**\n` +
+        `• **SFAR / SRLF / ESC / Surviving Sepsis Campaign (2021)** — Principes généraux de monitorage et réévaluation thérapeutique.\n\n` +
+        `**Données manquantes :**\n` +
+        `• Constantes actuelles (PA/PAM, FC, SpO2, FiO2, température) et diurèse des dernières 24 h ?\n` +
+        `• Traitements actifs en cours (antibiothérapie, anticoagulation, amines) ?`
+      );
+    }
+
     function ensureStaffChat(patientId) {
       if (state.staffChats[patientId]) return state.staffChats[patientId];
       if (patientId === '__all__') {
         const all = allPatientsFlat();
         const crits = all.filter((x) => x.patient.status === 'critique');
-        const listTxt = crits.map((x) => `• ${x.patient.name} (${x.service.name} · ${x.patient.bed}) : ${x.patient.alert || x.patient.dx}`).join('\n');
+        const vigils = all.filter((x) => x.patient.status === 'vigilance');
         state.staffChats[patientId] = [
           {
             role: 'ai',
-            time: 'À l’instant',
-            text: `Synthèse du tour de garde (${all.length} malades hospitalisés, ${crits.length} critiques) :\n${listTxt || 'Aucun patient critique.'}\n\nPosez-moi une question pour prioriser les bilans ou préparer la relève.`
+            time: `${state.staffAiConfig.model || 'DeepSeek'} · Staff initial`,
+            text:
+              `**Alertes / Urgences immédiates (Red Flags) :**\n` +
+              (crits.length ? crits.map((x) => `• **${x.patient.name}** (${x.service.name} · ${x.patient.bed}) : ${x.patient.alert || x.patient.dx}`).join('\n') : '• Aucun dossier critique actif.') +
+              `\n\n**Analyse du Staff :**\n` +
+              `• **Tour de garde :** ${all.length} malades hospitalisés (${crits.length} critiques, ${vigils.length} en vigilance) et ${state.queue.length} bilan(s) WhatsApp en attente de validation.\n\n` +
+              `**Conduite à tenir proposée (Actionnable) :**\n` +
+              `• **Priorisation immédiate :** Sécuriser en premier les dossiers critiques (hyperkaliémie/IRA, déglobulisation, hyperlactatémie), puis valider les bilans WhatsApp critiques.\n\n` +
+              `**Références clés :**\n` +
+              `• **SFAR / SRLF** — Priorisation des patients graves en tour de garde.\n\n` +
+              `**Données manquantes :**\n` +
+              `• Quel dossier souhaitez-vous approfondir en priorité ?`
           }
         ];
         return state.staffChats[patientId];
@@ -1584,27 +2097,12 @@
       const found = allPatientsFlat().find((x) => x.patient.id === patientId);
       if (!found) return [];
       const { service, patient } = found;
-      const labs = patient.labs || [];
-      const latest = labs[labs.length - 1];
-      const abnormals = latest
-        ? Object.entries(latest.values || {})
-            .map(([code, val]) => ({ code, val, flag: getValueFlag(code, val), def: PARAM_MAP[code] }))
-            .filter((x) => x.def && x.flag !== 'normal')
-            .slice(0, 4)
-            .map((x) => `${x.def.short} ${formatVal(x.code, x.val)} ${x.def.unit}`.trim())
-        : [];
-      const lastImg = (patient.imaging || [])[0];
-      const lastNote = (patient.clinicalUpdates || [])[0];
 
       state.staffChats[patientId] = [
         {
           role: 'ai',
-          time: 'Staff initial',
-          text:
-            `Dossier chargé : ${patient.name} (${service.name} · ${patient.bed}, ${patient.stayDay}) — ${patient.dx}.\n` +
-            (abnormals.length ? `• Dernier bilan (${latest.label}) : ${abnormals.join(', ')}.\n` : '• Dernier bilan sans anomalie majeure.\n') +
-            (lastImg ? `• Imagerie récente (${lastImg.date}) : ${lastImg.conclusion}\n` : '') +
-            (lastNote ? `• Dernière note (${lastNote.time}) : ${lastNote.note.replace(/<[^>]+>/g, '')}` : '')
+          time: `${state.staffAiConfig.model || 'DeepSeek'} · Staff initial`,
+          text: buildEbmPatientStaffReply(service, patient, 'full', [])
         }
       ];
       return state.staffChats[patientId];
@@ -1626,75 +2124,35 @@
 
     function generateStaffAiResponse(patientId, question, attachments = []) {
       const q = question.toLowerCase();
-      const attHeader = attachments.length > 0
-        ? `Pièce(s) jointe(s) reçue(s) (${attachments.map((a) => `${a.kind} : ${a.name}`).join(', ')}) — intégrées à l’analyse :\n\n`
-        : '';
 
       if (patientId === '__all__') {
         const all = allPatientsFlat();
         const crits = all.filter((x) => x.patient.status === 'critique');
         const vigils = all.filter((x) => x.patient.status === 'vigilance');
         return (
-          attHeader +
-          `Tour de garde — ${all.length} dossiers actifs :\n` +
-          `1. Priorités critiques (${crits.length}) : ${crits.map((x) => `${x.patient.name} [${x.patient.bed}] (${x.patient.alert || x.patient.dx})`).join(' ; ')}.\n` +
-          `2. À surveiller (${vigils.length}) : ${vigils.map((x) => `${x.patient.name} [${x.patient.bed}] (${x.patient.alert || x.patient.dx})`).join(' ; ')}.\n` +
-          `3. File WhatsApp : ${state.queue.length} bilan(s) à valider.`
+          `**Alertes / Urgences immédiates (Red Flags) :**\n` +
+          crits.map((x) => `• **${x.patient.name}** [${x.service.name} · ${x.patient.bed}] : ${x.patient.alert || x.patient.dx}`).join('\n') +
+          `\n\n**Analyse du Staff :**\n` +
+          (attachments.length ? `• **Pièces jointes intégrées :** ${attachments.map((a) => `${a.kind} \`${a.name}\``).join(', ')}.\n` : '') +
+          `• **Répartition :** ${crits.length} critiques, ${vigils.length} vigilance, ${state.queue.length} bilan(s) WhatsApp à valider.\n\n` +
+          `**Conduite à tenir proposée (Actionnable) :**\n` +
+          `• Sélectionnez un dossier précis dans le menu ci-dessus pour obtenir la stratégie thérapeutique chiffrée et adaptée au terrain.\n\n` +
+          `**Références clés :**\n` +
+          `• **SFAR / SRLF / Surviving Sepsis Campaign (2021)**\n\n` +
+          `**Données manquantes :**\n` +
+          `• Dossier cible à ouvrir pour analyse détaillée ?`
         );
       }
 
       const found = allPatientsFlat().find((x) => x.patient.id === patientId);
-      if (!found) return attHeader + 'Dossier introuvable.';
+      if (!found) return 'Dossier introuvable.';
       const { service, patient } = found;
-      const labs = patient.labs || [];
-      const first = labs[0];
-      const latest = labs[labs.length - 1];
-      const imgs = patient.imaging || [];
-      const notes = patient.clinicalUpdates || [];
-
-      if (q.includes('biolog') || q.includes('bilan') || q.includes('évol')) {
-        if (!latest) return attHeader + `Aucun bilan biologique saisi pour ${patient.name}.`;
-        const lines = Object.entries(latest.values || {}).map(([code, val]) => {
-          const def = PARAM_MAP[code];
-          if (!def) return null;
-          const flag = getValueFlag(code, val);
-          const prevVal = first && first !== latest ? first.values?.[code] : undefined;
-          const trend = prevVal !== undefined ? ` (vs ${formatVal(code, prevVal)} le ${first.label})` : '';
-          if (flag === 'normal' && prevVal === undefined) return null;
-          return `• ${def.short} : ${formatVal(code, val)} ${def.unit}${trend}${flag !== 'normal' ? ` [${flag.startsWith('critical') ? 'CRITIQUE' : flag === 'high' ? '↑' : '↓'}]` : ''}`;
-        }).filter(Boolean);
-        return attHeader + `Évolution biologique — ${patient.name} (dernier prélèvement : ${latest.label}) :\n${lines.slice(0, 7).join('\n') || 'Paramètres dans les normes.'}`;
-      }
-
-      if (q.includes('vigil') || q.includes('cat') || q.includes('alert') || q.includes('risque')) {
-        return (
-          attHeader +
-          `Points de vigilance pour ${patient.name} (${service.name} · ${patient.bed}) :\n` +
-          `• Contexte : ${patient.dx} (${statusLabel(patient.status)}, ${patient.stayDay}).\n` +
-          (patient.alert ? `• Alerte active : ${patient.alert} — recontrôle rapproché recommandé.\n` : '') +
-          (imgs[0] ? `• Imagerie (${imgs[0].title}) : ${imgs[0].conclusion}\n` : '') +
-          `• Dernière conduite consignée : ${(notes[0]?.note || patient.updateNote || 'Surveillance standard').replace(/<[^>]+>/g, '')}`
-        );
-      }
-
-      if (q.includes('relève') || q.includes('releve')) {
-        return (
-          attHeader +
-          `Transmission de garde prête pour ${patient.name} (${service.name} · ${patient.bed}, ${patient.age} ans, ${patient.stayDay}) :\n` +
-          `Motif : ${patient.dx}. Statut actuel : ${statusLabel(patient.status)}.\n` +
-          (patient.alert ? `Point d’attention : ${patient.alert}.\n` : '') +
-          `Dernière évolution : ${(notes[0]?.note || patient.updateNote || 'RAS').replace(/<[^>]+>/g, '')}`
-        );
-      }
-
-      return (
-        attHeader +
-        `Synthèse Staff Médical — ${patient.name} (${service.name} · ${patient.bed}, ${patient.stayDay}) :\n` +
-        `• Diagnostic : ${patient.dx}.\n` +
-        `• Statut : ${statusLabel(patient.status)}${patient.alert ? ` · Alerte : ${patient.alert}` : ''}.\n` +
-        `• Données disponibles : ${labs.length} bilan(s), ${notes.length} note(s) clinique(s), ${imgs.length} compte(s) rendu(s) d’imagerie.\n` +
-        (notes[0] ? `• Dernière mise à jour : ${notes[0].note.replace(/<[^>]+>/g, '')}` : '')
-      );
+      const mode = (q.includes('relève') || q.includes('releve'))
+        ? 'releve'
+        : (q.includes('biolog') || q.includes('bilan') || q.includes('évol'))
+          ? 'labs'
+          : 'full';
+      return buildEbmPatientStaffReply(service, patient, mode, attachments);
     }
 
     function handleStaffFilesSelected(fileList) {
@@ -1759,7 +2217,7 @@
       const text = rawText || 'Pièce(s) jointe(s) envoyée(s) pour analyse';
       const chat = ensureStaffChat(pid);
       chat.push({ role: 'user', time: 'À l’instant', text, attachments: sentAttachments });
-      chat.push({ role: 'ai', time: 'Agent IA', text: generateStaffAiResponse(pid, text, sentAttachments) });
+      chat.push({ role: 'ai', time: `${state.staffAiConfig.model || 'Agent IA'} · Staff`, text: generateStaffAiResponse(pid, text, sentAttachments) });
       state.staffDraftAttachments = [];
       if (input && customPrompt === null) input.value = '';
       renderWorkspace();
@@ -1773,12 +2231,13 @@
       const chat = state.staffChats[patientId] || [];
       const msg = chat[msgIdx];
       if (!found || !msg) return;
-      const htmlNote = escapeHtml(msg.text).replace(/\n/g, '<br>');
+      const htmlNote = formatStaffRichMessage(msg.text).replace(/\n/g, '<br>');
       found.patient.clinicalUpdates.unshift({
         id: 'cu-staff-' + Date.now(),
         time: 'Aujourd’hui · Staff Médical (IA)',
         author: (state.currentUser && state.currentUser.name) || 'Dr MOUDENE Anas',
-        note: htmlNote,
+        note: msg.text,
+        noteHtml: htmlNote,
         attachments: []
       });
       showToast(
@@ -1787,7 +2246,163 @@
       );
     }
 
+    function renderStaffSetupGate() {
+      const prov = state.staffSetupProvider || 'deepseek';
+      const meta = AI_PROVIDERS[prov] || AI_PROVIDERS.custom;
+      const cfg = state.staffAiConfig;
+      const currentModelValue = (cfg.provider === prov && cfg.model) ? cfg.model : meta.defaultModel;
+      const isPreset = meta.models.includes(currentModelValue);
+
+      return `
+        <div data-zone="Staff Médical — Configuration Clé API" class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-2">
+              ${renderBackHomeButton()}
+              <div class="flex flex-wrap items-center gap-2">
+                <h1 class="text-xl md:text-2xl font-bold tracking-tight">Staff Médical</h1>
+                <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold" style="background-color: #24211D; color: #FCF9F3;">Configuration requise</span>
+              </div>
+            </div>
+          </div>
+
+          <form
+            onsubmit="submitStaffSetupForm(event)"
+            class="rounded-2xl border p-6 md:p-7 max-w-2xl mx-auto space-y-5 shadow-sm"
+            style="background-color: var(--card-bg); border-color: var(--card-border);"
+          >
+            <div class="space-y-1.5">
+              <div class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style="background-color: var(--card-subtle); color: #3C5C37;">
+                Compte : ${escapeHtml(getCurrentUserName())} — fournisseur et clé mémorisés individuellement pour vos prochaines connexions
+              </div>
+              <h2 class="text-lg font-bold tracking-tight">Configurer votre clé API avant d’utiliser l’agent IA</h2>
+              <p class="text-xs" style="color: var(--ink-muted);">
+                Choisissez votre fournisseur (DeepSeek, Google Gemini ou autre modèle), précisez le modèle et renseignez votre clé API personnelle. Vous pourrez modifier ce choix à tout moment.
+              </p>
+            </div>
+
+            <div class="space-y-2">
+              <div class="text-xs font-semibold" style="color: var(--ink-muted);">1. Fournisseur / Moteur IA</div>
+              <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                ${Object.entries(AI_PROVIDERS).map(([key, info]) => {
+                  const active = prov === key;
+                  return `
+                    <button
+                      type="button"
+                      onclick="selectStaffSetupProvider('${key}')"
+                      class="rounded-xl border px-2.5 py-2.5 text-xs font-bold cursor-pointer transition-colors text-center"
+                      style="background-color: ${active ? '#3C5C37' : 'var(--canvas-bg)'}; border-color: ${active ? '#3C5C37' : 'var(--card-border)'}; color: ${active ? '#F4EFE6' : 'var(--ink)'};"
+                    >
+                      ${escapeHtml(info.label)}
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              ${
+                meta.models.length > 0
+                  ? `<div>
+                       <label class="block mb-1 font-semibold" style="color: var(--ink-muted);">2. Modèle ${escapeHtml(meta.label)}</label>
+                       <select
+                         id="setup-model-select"
+                         onchange="document.getElementById('setup-custom-wrap')?.classList.toggle('hidden', this.value !== '__other__')"
+                         class="w-full rounded-xl border px-3 py-2 font-semibold outline-none"
+                         style="background-color: var(--canvas-bg); border-color: var(--card-border);"
+                       >
+                         ${meta.models.map((m) => `<option value="${escapeHtml(m)}" ${currentModelValue === m ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}
+                         <option value="__other__" ${!isPreset && currentModelValue ? 'selected' : ''}>Autre modèle…</option>
+                       </select>
+                     </div>`
+                  : ''
+              }
+
+              <div id="setup-custom-wrap" class="${(meta.models.length === 0 || (!isPreset && currentModelValue)) ? '' : 'hidden'} ${meta.models.length === 0 ? 'sm:col-span-2' : ''}">
+                <label class="block mb-1 font-semibold" style="color: var(--ink-muted);">
+                  ${meta.models.length === 0 ? '2. Nom exact du modèle *' : 'Préciser le nom du modèle *'}
+                </label>
+                <input
+                  id="setup-custom-model"
+                  type="text"
+                  value="${escapeHtml(!isPreset ? currentModelValue : '')}"
+                  placeholder="Ex. gemini-2.5-pro, deepseek-reasoner, mistral-large…"
+                  class="w-full rounded-xl border px-3 py-2 font-medium outline-none"
+                  style="background-color: var(--canvas-bg); border-color: var(--card-border);"
+                />
+              </div>
+
+              ${
+                prov === 'custom'
+                  ? `<div class="sm:col-span-2">
+                       <label class="block mb-1 font-semibold" style="color: var(--ink-muted);">URL de l’endpoint API (optionnel, format OpenAI)</label>
+                       <input
+                         id="setup-base-url"
+                         type="text"
+                         value="${escapeHtml(cfg.provider === 'custom' ? (cfg.baseUrl || '') : '')}"
+                         placeholder="https://api.exemple.com/v1"
+                         class="w-full rounded-xl border px-3 py-2 outline-none"
+                         style="background-color: var(--canvas-bg); border-color: var(--card-border);"
+                       />
+                     </div>`
+                  : ''
+              }
+            </div>
+
+            <div class="text-xs space-y-1">
+              <label class="block font-semibold" style="color: var(--ink-muted);">3. Clé API (${escapeHtml(meta.label)}) <span class="text-red-600">*</span></label>
+              <div class="relative">
+                <input
+                  id="setup-api-key"
+                  type="${state.staffSetupShowKey ? 'text' : 'password'}"
+                  value="${escapeHtml(cfg.provider === prov ? (cfg.apiKey || '') : '')}"
+                  placeholder="${escapeHtml(meta.keyPlaceholder)}"
+                  class="w-full rounded-xl border pl-3.5 pr-20 py-2.5 text-sm font-mono outline-none"
+                  style="background-color: var(--canvas-bg); border-color: var(--card-border);"
+                />
+                <button
+                  type="button"
+                  onclick="state.staffSetupShowKey = !state.staffSetupShowKey; renderWorkspace();"
+                  class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold px-2 py-1 rounded cursor-pointer"
+                  style="color: var(--ink-muted);"
+                >
+                  ${state.staffSetupShowKey ? 'Masquer' : 'Afficher'}
+                </button>
+              </div>
+              <div class="text-[11px]" style="color: var(--ink-muted);">Stockée localement sur votre poste Windows · Chiffrée en version finale.</div>
+            </div>
+
+            <label class="flex items-start gap-2 text-xs cursor-pointer select-none">
+              <input id="setup-anonymize-chk" type="checkbox" ${cfg.anonymize !== false ? 'checked' : ''} class="mt-0.5 rounded accent-[#3C5C37] cursor-pointer" />
+              <span class="font-medium">Anonymiser automatiquement le nom et prénom du malade avant envoi à l’API</span>
+            </label>
+
+            ${
+              state.staffSetupError
+                ? `<div class="rounded-xl border px-3 py-2 text-xs font-medium text-red-800" style="background-color: #FEF2F2; border-color: #FECACA;">
+                     ${escapeHtml(state.staffSetupError)}
+                   </div>`
+                : ''
+            }
+
+            <div class="pt-2 border-t flex items-center justify-end gap-2" style="border-color: var(--card-border);">
+              <button
+                type="submit"
+                class="rounded-xl px-5 py-2.5 text-xs font-bold cursor-pointer transition-opacity hover:opacity-90"
+                style="background-color: var(--accent); color: #FCF9F3;"
+              >
+                Activer l’agent IA et ouvrir Staff Médical →
+              </button>
+            </div>
+          </form>
+        </div>
+      `;
+    }
+
     function renderStaffMedicalView() {
+      if (!state.staffAiConfig.configured || !state.staffAiConfig.apiKey) {
+        return renderStaffSetupGate();
+      }
+
       const pid = state.staffPatientId || 'r1';
       const chat = ensureStaffChat(pid);
       const found = pid === '__all__' ? null : allPatientsFlat().find((x) => x.patient.id === pid);
@@ -1887,9 +2502,22 @@
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="space-y-2">
               ${renderBackHomeButton()}
-              <div class="flex flex-wrap items-center gap-2.5">
+              <div class="flex flex-wrap items-center gap-2">
                 <h1 class="text-xl md:text-2xl font-bold tracking-tight">Staff Médical</h1>
-                <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold" style="background-color: #24211D; color: #FCF9F3;">Agent IA</span>
+                <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold" style="background-color: #24211D; color: #FCF9F3;">${escapeHtml(getActiveStaffModelLabel())} · SFAR / SRLF / ESC / SSC</span>
+                ${
+                  state.staffAiConfig.anonymize
+                    ? `<span class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-emerald-600/15 text-emerald-800">Anonymisation ON</span>`
+                    : `<span class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-amber-500/20 text-amber-900">Anonymisation OFF</span>`
+                }
+                <button
+                  type="button"
+                  onclick="openModal('staff_prompt')"
+                  class="rounded-xl border px-3 py-1 text-xs font-semibold cursor-pointer hover:opacity-85"
+                  style="background-color: var(--card-bg); border-color: var(--card-border); color: var(--ink);"
+                >
+                  Modifier l’agent & Instructions
+                </button>
               </div>
             </div>
 
@@ -1931,7 +2559,7 @@
                           <span>${isUser ? escapeHtml((state.currentUser && state.currentUser.name) || 'Dr MOUDENE Anas') : 'Agent IA · Staff Médical'}</span>
                           <span>${escapeHtml(m.time)}</span>
                         </div>
-                        <div class="whitespace-pre-line leading-relaxed">${escapeHtml(m.text)}</div>
+                        <div class="whitespace-pre-line leading-relaxed">${isUser ? escapeHtml(m.text) : formatStaffRichMessage(m.text)}</div>
                         ${
                           m.attachments && m.attachments.length > 0
                             ? `<div class="pt-1.5 flex flex-wrap gap-1.5">
@@ -1971,9 +2599,9 @@
               <div class="p-3.5 border-t space-y-2.5" style="background-color: var(--card-bg); border-color: var(--card-border);">
                 <div class="flex flex-wrap gap-1.5">
                   ${[
-                    'Synthèse du dossier',
+                    'Staff complet (format EBM)',
                     'Évolution biologique',
-                    'Points de vigilance & CAT',
+                    'Stratégie thérapeutique & CAT',
                     'Préparer la relève'
                   ].map((prompt) => `
                     <button
@@ -2108,6 +2736,7 @@
 
     function simulateQrScan() {
       state.waStep = 'select_chats';
+      saveWhatsAppSession();
       renderAll();
     }
 
@@ -2115,6 +2744,7 @@
       const d = state.discussions.find((x) => x.id === id);
       if (!d) return;
       d.checked = !d.checked;
+      saveWhatsAppSession();
       renderWorkspace();
     }
 
@@ -2125,11 +2755,13 @@
         return;
       }
       state.waStep = 'ready';
-      showToast(`Surveillance activée sur ${chosen.length} discussion(s) WhatsApp.`);
+      saveWhatsAppSession();
+      showToast(`WhatsApp connecté en permanence · ${chosen.length} discussion(s) surveillée(s).`);
     }
 
     function disconnectWhatsApp() {
       state.waStep = 'qr';
+      try { localStorage.removeItem(WA_SESSION_STORAGE_KEY); } catch {}
       showToast('Session WhatsApp déconnectée.');
     }
 
@@ -2309,7 +2941,7 @@
                 Simuler le scan du QR code →
               </button>
               <p class="text-[11px]" style="color: var(--ink-muted);">
-                Connexion locale directe en lecture seule · Aucun message n’est envoyé depuis VENUS.
+                Connexion unique : une fois appairé, votre WhatsApp reste connecté automatiquement à chaque ouverture de VENUS (même après déconnexion de la session médecin).
               </p>
             </div>
           </div>
@@ -2370,14 +3002,18 @@
         ${stepBar}
         <div class="rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs" style="background-color: var(--card-bg); border-color: var(--card-border);">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="rounded-full px-2.5 py-1 font-semibold bg-emerald-600/15 text-emerald-900">
+            <span class="rounded-full px-2.5 py-1 font-bold bg-emerald-600/15 text-emerald-900 inline-flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+              WhatsApp connecté en permanence
+            </span>
+            <span class="rounded-full px-2.5 py-1 font-semibold" style="background-color: var(--card-subtle); color: var(--ink);">
               ${activeNames.length} discussion(s) surveillée(s)
             </span>
-            <button type="button" onclick="state.waStep='select_chats'; renderWorkspace();" class="rounded-xl border px-3 py-1.5 font-semibold cursor-pointer" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+            <button type="button" onclick="state.waStep='select_chats'; saveWhatsAppSession(); renderWorkspace();" class="rounded-xl border px-3 py-1.5 font-semibold cursor-pointer" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
               Changer les discussions
             </button>
-            <button type="button" onclick="disconnectWhatsApp()" class="rounded-xl border px-3 py-1.5 font-medium cursor-pointer" style="background-color: var(--canvas-bg); border-color: var(--card-border); color: var(--ink-muted);">
-              Déconnecter
+            <button type="button" onclick="disconnectWhatsApp()" class="rounded-xl border px-3 py-1.5 font-medium cursor-pointer text-red-700 hover:bg-red-50" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+              Déconnecter WhatsApp
             </button>
           </div>
           <button type="button" onclick="simulateIncomingWhatsApp()" class="rounded-xl border px-3 py-1.5 font-semibold cursor-pointer" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
@@ -3395,6 +4031,99 @@
               <div class="flex justify-end gap-2 pt-2 border-t" style="border-color: var(--card-border);">
                 <button type="button" onclick="closeModal()" class="rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer" style="border-color: var(--card-border);">Annuler</button>
                 <button type="submit" class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer bg-red-700 text-white">Ajouter l’alerte</button>
+              </div>
+            </form>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.modal === 'staff_prompt') {
+        const cfg = state.staffAiConfig;
+        const prov = cfg.provider || 'deepseek';
+        const meta = AI_PROVIDERS[prov] || AI_PROVIDERS.custom;
+        const isPreset = meta.models.includes(cfg.model);
+
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4" onclick="if(event.target===this) closeModal()">
+            <form onsubmit="submitStaffPromptModal(event)" class="w-full max-w-3xl rounded-2xl border shadow-2xl p-6 space-y-4 max-h-[92vh] overflow-y-auto" style="background-color: var(--card-bg); border-color: var(--card-border);">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-base font-bold">Modifier l’agent IA & Instructions — Staff Médical</h3>
+                  <p class="text-xs" style="color: var(--ink-muted);">Compte : ${escapeHtml(getCurrentUserName())} · Fournisseur, modèle et clé API mémorisés individuellement</p>
+                </div>
+                <button type="button" onclick="closeModal()" class="text-xs font-semibold hover:underline cursor-pointer">Fermer</button>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs rounded-xl border p-3.5" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+                <div>
+                  <label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Fournisseur IA</label>
+                  <select id="modal-provider-select" onchange="onModalProviderChange(this.value)" class="w-full rounded-lg border px-2.5 py-2 font-semibold" style="background-color: var(--card-bg); border-color: var(--card-border);">
+                    ${Object.entries(AI_PROVIDERS).map(([k, info]) => `<option value="${k}" ${prov === k ? 'selected' : ''}>${escapeHtml(info.label)}</option>`).join('')}
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Modèle</label>
+                  <select
+                    id="modal-model-select"
+                    onchange="document.getElementById('modal-custom-model-wrap')?.classList.toggle('hidden', this.value !== '__other__')"
+                    class="${meta.models.length === 0 ? 'hidden ' : ''}w-full rounded-lg border px-2.5 py-2 font-semibold"
+                    style="background-color: var(--card-bg); border-color: var(--card-border);"
+                  >
+                    ${meta.models.map((m) => `<option value="${escapeHtml(m)}" ${cfg.model === m ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}
+                    ${meta.models.length > 0 ? `<option value="__other__" ${!isPreset ? 'selected' : ''}>Autre modèle…</option>` : ''}
+                  </select>
+                  <div id="modal-custom-model-wrap" class="${(meta.models.length === 0 || !isPreset) ? '' : 'hidden'} ${meta.models.length > 0 ? 'mt-1.5' : ''}">
+                    <input id="modal-custom-model" type="text" value="${escapeHtml(!isPreset ? cfg.model : '')}" placeholder="Nom exact du modèle…" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--card-bg); border-color: var(--card-border);" />
+                  </div>
+                </div>
+
+                <div>
+                  <label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Clé API *</label>
+                  <div class="relative">
+                    <input id="modal-api-key" type="password" value="${escapeHtml(cfg.apiKey || '')}" placeholder="${escapeHtml(meta.keyPlaceholder)}" required class="w-full rounded-lg border pl-2.5 pr-16 py-2 font-mono" style="background-color: var(--card-bg); border-color: var(--card-border);" />
+                    <button type="button" onclick="const inp=document.getElementById('modal-api-key'); if(inp){const show=inp.type==='password'; inp.type=show?'text':'password'; this.textContent=show?'Masquer':'Afficher';}" class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-semibold px-1.5 py-0.5 rounded cursor-pointer" style="color: var(--ink-muted);">Afficher</button>
+                  </div>
+                </div>
+
+                <div>
+                  <label class="block mb-1 font-semibold" style="color: var(--ink-muted);">URL Endpoint (optionnel)</label>
+                  <input id="modal-base-url" type="text" value="${escapeHtml(cfg.baseUrl || meta.baseUrl || '')}" placeholder="https://…" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--card-bg); border-color: var(--card-border);" />
+                </div>
+
+                <div class="sm:col-span-2 pt-1">
+                  <label class="flex items-center gap-2 cursor-pointer select-none">
+                    <input id="staff-anonymize-chk" type="checkbox" ${cfg.anonymize ? 'checked' : ''} class="rounded accent-[#3C5C37] cursor-pointer" />
+                    <span class="font-medium">Anonymiser automatiquement le nom et prénom du malade avant envoi à l’API</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="text-xs space-y-1.5">
+                <label class="block font-semibold" style="color: var(--ink-muted);">Instructions système (System Prompt)</label>
+                <textarea
+                  id="staff-prompt-editor"
+                  rows="11"
+                  required
+                  class="w-full rounded-xl border p-3 font-mono text-[11px] leading-relaxed outline-none resize-y"
+                  style="background-color: var(--canvas-bg); border-color: var(--card-border);"
+                >${escapeHtml(state.staffSystemPrompt)}</textarea>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t" style="border-color: var(--card-border);">
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" onclick="resetStaffSystemPrompt()" class="rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer hover:opacity-85" style="background-color: var(--card-subtle); border-color: var(--card-border); color: var(--ink);">
+                    Réinitialiser prompt
+                  </button>
+                  <button type="button" onclick="resetStaffApiKey()" class="rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer text-red-700 hover:bg-red-50" style="border-color: var(--card-border);">
+                    Supprimer la clé (reconfigurer)
+                  </button>
+                </div>
+                <div class="flex gap-2">
+                  <button type="button" onclick="closeModal()" class="rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer" style="border-color: var(--card-border);">Annuler</button>
+                  <button type="submit" class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FCF9F3;">Enregistrer</button>
+                </div>
               </div>
             </form>
           </div>
