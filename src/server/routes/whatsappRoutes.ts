@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Response } from 'express';
-import { formatLabValue, getValueFlag, PARAM_MAP } from '../../shared/labParams.js';
+import { buildWhatsAppLab, buildWhatsAppPatientRecord, criticalAlertFromValues } from '../domain.js';
 import type {
   PatientRecord,
   ServiceDef,
@@ -37,19 +37,6 @@ function parseWhatsAppValues(rawValues: unknown): Record<string, number> {
   return parseNumericLabMap(rawRecord) ?? {};
 }
 
-function findCriticalAlertFromValues(valuesObj: Record<string, number>): string | null {
-  for (const [code, val] of Object.entries(valuesObj)) {
-    const flag = getValueFlag(code, val);
-    if (flag === 'critical_high' || flag === 'critical_low') {
-      const def = PARAM_MAP[code];
-      const label = def?.short ?? code;
-      const unit = def?.unit ? ` ${def.unit}` : '';
-      return `${label} ${formatLabValue(code, val)}${unit}`;
-    }
-  }
-  return null;
-}
-
 function buildPatientFromWhatsAppItem(
   store: VenusStore,
   item: WhatsAppQueueItem,
@@ -68,32 +55,23 @@ function buildPatientFromWhatsAppItem(
   }
 
   const chosenSex: SexCode = (body.newSex ?? item.newSex) === 'F' ? 'F' : 'H';
-  const critAlert = findCriticalAlertFromValues(valuesObj);
   const bed = normalizeText(body.newBed ?? item.newBed, srv.rooms[0] ?? 'Salle 1');
   const dx = normalizeText(body.newDx ?? item.newDx, 'Admission via bilan WhatsApp');
 
-  const patient: PatientRecord = {
-    id: `pat-${randomUUID().slice(0, 8)}`,
-    bed,
-    name: `${last} ${first}`,
-    age: resolveAge(body.newAge ?? item.newAge, 45),
-    sex: chosenSex,
-    stayDay: 'J1',
-    status: critAlert ? 'critique' : 'vigilance',
-    dx,
-    alert: critAlert,
-    time: 'À l’instant',
-    updateNote: `Dossier créé et bilan ${item.fileType} validé depuis WhatsApp.`,
-    labs: [{ id: `lab-${randomUUID().slice(0, 8)}`, label: item.sampledLabel, source: 'WhatsApp', values: valuesObj }],
-    clinicalUpdates: [{
-      id: `cu-${randomUUID().slice(0, 8)}`,
-      time: 'Aujourd’hui · À l’instant',
-      author: authorName,
-      note: `Admission ${srv.name} · ${bed}.`,
-      attachments: []
-    }],
-    imaging: []
-  };
+  const patient = buildWhatsAppPatientRecord(
+    item,
+    {
+      lastName: last,
+      firstName: first,
+      sex: chosenSex,
+      age: body.newAge ?? item.newAge,
+      bed,
+      dx
+    },
+    srv,
+    authorName,
+    valuesObj
+  );
   return { service: srv, patient };
 }
 
@@ -228,9 +206,9 @@ function handleValidateQueueItem(store: VenusStore, req: AuthenticatedRequest, r
       res.status(400).json({ error: 'Sélectionnez un malade existant ou créez un nouveau malade.' });
       return;
     }
-    const critAlert = findCriticalAlertFromValues(valuesObj);
+    const critAlert = criticalAlertFromValues(valuesObj);
     outcome = store.commitWhatsAppValidation(queueId, () => {
-      ctx.patient.labs.push({ id: `lab-${randomUUID().slice(0, 8)}`, label: item.sampledLabel, source: 'WhatsApp', values: valuesObj });
+      ctx.patient.labs.push(buildWhatsAppLab(item, valuesObj));
       ctx.patient.time = 'À l’instant';
       ctx.patient.updateNote = `Nouveau bilan ${item.fileType} validé depuis WhatsApp.`;
       if (critAlert) {

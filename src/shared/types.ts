@@ -51,6 +51,8 @@ export interface ClinicalUpdate {
   id: string;
   time: string;
   author: string;
+  /** Stable session user id when the note was created in-app; legacy notes may omit it. */
+  authorId?: string;
   note: string;
   noteHtml?: string;
   attachments: AttachmentItem[];

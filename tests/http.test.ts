@@ -4,6 +4,31 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { NextFunction, Response } from 'express';
+
+test('sendInternalError logs the real failure but returns a generic 500 payload', () => {
+  let status = 0;
+  let body: unknown = null;
+  const res = {
+    status(code: number) {
+      status = code;
+      return this;
+    },
+    json(payload: unknown) {
+      body = payload;
+      return this;
+    }
+  } as unknown as Response;
+  const originalError = console.error;
+  console.error = () => undefined;
+  try {
+    sendInternalError(res, new Error('mot-de-passe-secret'), 'test');
+  } finally {
+    console.error = originalError;
+  }
+  assert.equal(status, 500);
+  assert.deepEqual(body, { error: 'Erreur interne du serveur VENUS.' });
+  assert.equal(JSON.stringify(body).includes('mot-de-passe-secret'), false);
+});
 import {
   clearSessionCookie,
   parseCookies,
@@ -13,6 +38,7 @@ import {
   requireAuthenticatedUserOr401,
   resolveAge,
   sanitizeAttachmentsInput,
+  sendInternalError,
   SESSION_COOKIE_NAME,
   setSessionCookie,
   type AuthenticatedRequest

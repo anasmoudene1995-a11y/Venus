@@ -2,10 +2,25 @@ import { randomUUID } from 'node:crypto';
 import { Router, type Response } from 'express';
 import { formatStaffJournalHtml } from '../../shared/html.js';
 import { AI_PROVIDERS, isStaffProviderId } from '../../shared/providers.js';
-import type { AttachmentItem, PatientRecord, ServiceDef, StaffProviderId, UserAccount } from '../../shared/types.js';
-import { readBodyRecordOr400, requireAuth, sanitizeAttachmentsInput, withAuth, type AuthenticatedRequest } from '../http.js';
+import type {
+  AttachmentItem,
+  PatientRecord,
+  ServiceDef,
+  StaffChatMessage,
+  StaffProviderId,
+  UserAccount
+} from '../../shared/types.js';
+import {
+  ProviderError,
+  readBodyRecordOr400,
+  requireAuth,
+  sanitizeAttachmentsInput,
+  sendInternalError,
+  withAuth,
+  type AuthenticatedRequest
+} from '../http.js';
 import { runStaffAiTurn } from '../staffAi.js';
-import { prependClinicalUpdate, type VenusStore } from '../store.js';
+import type { VenusStore } from '../store.js';
 
 function resolveSavedStaffPayload(
   body: Record<string, unknown>,
@@ -83,41 +98,26 @@ function findChatContextOr404(
   return ctx;
 }
 
-async function handleGetChat(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): Promise<void> {
+/** Read-only: GET returns the persisted thread (or empty). Initial synthesis happens on POST. */
+function handleGetChat(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
   const patientId = String(req.params.patientId ?? 'r1');
   if (!store.getSafeStaffConfig(user.id).configured) {
     res.status(403).json({ error: 'Veuillez d’abord configurer votre clé API.' });
     return;
   }
-  const ctx = findChatContextOr404(store, patientId, res);
-  if (!ctx) return;
-
-  const existingThread = store.getUserStaffChats(user.id)[patientId];
-  if (existingThread && existingThread.length > 0) {
-    res.json({ messages: existingThread });
+  if (patientId !== '__all__' && !store.findPatientContext(patientId)) {
+    res.status(404).json({ error: 'Malade introuvable pour cette discussion.' });
     return;
   }
+  res.json({ messages: store.getUserStaffChats(user.id)[patientId] ?? [] });
+}
 
-  try {
-    const full = store.getUserStaffConfig(user.id);
-    const aiMsg = await runStaffAiTurn({
-      cfg: full.config,
-      systemPrompt: full.systemPrompt,
-      history: [],
-      question: 'Synthèse EBM initiale du dossier et conduite à tenir.',
-      attachments: [],
-      service: ctx.service,
-      patient: ctx.patient,
-      allServices: store.getServices()
-    });
-    const thread = store.ensureUserStaffChatThread(user.id, patientId);
-    thread.push(aiMsg);
-    store.save();
-    res.json({ messages: thread });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Erreur lors de l’initialisation Staff Médical.';
-    res.status(502).json({ error: message });
+function respondStaffError(res: Response, err: unknown, context: string, messages?: StaffChatMessage[]): void {
+  if (err instanceof ProviderError) {
+    res.status(502).json({ error: err.publicMessage, ...(messages ? { messages } : {}) });
+    return;
   }
+  sendInternalError(res, err, context);
 }
 
 function validateChatTurnOrError(
@@ -174,8 +174,7 @@ async function handleSendChat(store: VenusStore, req: AuthenticatedRequest, res:
     store.save();
     res.json({ messages: thread });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Erreur lors de l’appel au modèle IA.';
-    res.status(502).json({ error: message, messages: priorHistory });
+    respondStaffError(res, err, 'staff-chat', priorHistory);
   }
 }
 
@@ -196,15 +195,15 @@ function handleCopyToJournal(store: VenusStore, req: AuthenticatedRequest, res: 
     return;
   }
 
-  prependClinicalUpdate(ctx.patient, {
+  store.addClinicalUpdate(ctx.patient.id, {
     id: `cu-staff-${randomUUID().slice(0, 8)}`,
     time: 'Aujourd’hui · Staff Médical (IA)',
     author: user.name,
+    authorId: user.id,
     note: msg.text,
     noteHtml: formatStaffJournalHtml(msg.text),
     attachments: [] as AttachmentItem[]
   });
-  store.save();
   res.json({ serviceId: ctx.service.id, patientId: ctx.patient.id });
 }
 

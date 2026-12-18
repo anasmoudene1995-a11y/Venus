@@ -4,6 +4,7 @@ import { createAuthRouter } from './routes/authRoutes.js';
 import { createPatientRouter } from './routes/patientRoutes.js';
 import { createStaffRouter } from './routes/staffRoutes.js';
 import { createWhatsAppRouter } from './routes/whatsappRoutes.js';
+import { ApiError, sendInternalError } from './http.js';
 import { VenusStore } from './store.js';
 
 export interface CreateAppOptions {
@@ -18,13 +19,16 @@ function apiErrorMiddleware(err: unknown, req: Request, res: Response, next: Nex
     next(err);
     return;
   }
-  const syntaxErr = err as { type?: string; status?: number; message?: string };
+  const syntaxErr = err as { type?: string; status?: number };
   if (syntaxErr?.type === 'entity.parse.failed' || syntaxErr?.status === 400) {
     res.status(400).json({ error: 'Corps JSON invalide.' });
     return;
   }
-  const message = err instanceof Error ? err.message : 'Erreur interne du serveur VENUS.';
-  res.status(500).json({ error: message });
+  if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+    res.status(err.status).json({ error: err.publicMessage });
+    return;
+  }
+  sendInternalError(res, err, 'api');
 }
 
 export function createApp(options: CreateAppOptions): { app: Express; store: VenusStore } {

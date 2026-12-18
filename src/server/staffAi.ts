@@ -9,6 +9,15 @@ import type {
   StaffChatMessage,
   StaffProviderId
 } from '../shared/types.js';
+import { ProviderError } from './http.js';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function asText(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
 
 export function formatPatientPromptContext(service: ServiceDef, patient: PatientRecord, anonymize: boolean): string {
   const displayName = anonymize ? `Patient #${patient.id.toUpperCase()}` : patient.name;
@@ -147,22 +156,27 @@ async function readErrorBodySnippet(response: Response): Promise<string> {
 
 const AI_FETCH_TIMEOUT_MS = 45_000;
 
-async function fetchProviderJson<T>(providerLabel: string, url: string, init: RequestInit): Promise<T> {
+async function fetchProviderJson(providerLabel: string, url: string, init: RequestInit): Promise<Record<string, unknown>> {
   let response: Response;
   try {
     response = await fetch(url, { ...init, signal: AbortSignal.timeout(AI_FETCH_TIMEOUT_MS) });
   } catch (err) {
     const reason = err instanceof Error ? err.message : 'Erreur réseau';
-    throw new Error(`Connexion impossible (${providerLabel}) : ${reason}`);
+    throw new ProviderError(`Connexion impossible (${providerLabel}) : ${reason}`, err);
   }
   if (!response.ok) {
-    throw new Error(`Erreur ${providerLabel} (${response.status}): ${await readErrorBodySnippet(response)}`);
+    throw new ProviderError(`Erreur ${providerLabel} (${response.status}): ${await readErrorBodySnippet(response)}`);
   }
+  let data: unknown;
   try {
-    return (await response.json()) as T;
-  } catch {
-    throw new Error(`Réponse JSON invalide reçue de ${providerLabel}.`);
+    data = await response.json();
+  } catch (err) {
+    throw new ProviderError(`Réponse JSON invalide reçue de ${providerLabel}.`, err);
   }
+  if (!isRecord(data)) {
+    throw new ProviderError(`Réponse JSON inattendue reçue de ${providerLabel}.`);
+  }
+  return data;
 }
 
 async function callOpenAiCompatibleChat(
@@ -174,13 +188,16 @@ async function callOpenAiCompatibleChat(
 ): Promise<string> {
   const cleanEndpoint = endpoint.replace(/\/+$/, '');
   const url = cleanEndpoint.endsWith('/chat/completions') ? cleanEndpoint : `${cleanEndpoint}/chat/completions`;
-  const data = await fetchProviderJson<{ choices?: Array<{ message?: { content?: string } }> }>('API', url, {
+  const data = await fetchProviderJson('API', url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({ model, messages: [{ role: 'system', content: systemPrompt }, ...messages], temperature: 0.2 })
   });
-  const reply = data.choices?.[0]?.message?.content?.trim();
-  if (!reply) throw new Error('Réponse vide reçue du fournisseur IA.');
+  const choices = Array.isArray(data.choices) ? data.choices : [];
+  const first = isRecord(choices[0]) ? choices[0] : null;
+  const message = first && isRecord(first.message) ? first.message : null;
+  const reply = asText(message?.content)?.trim();
+  if (!reply) throw new ProviderError('Réponse vide reçue du fournisseur IA.');
   return reply;
 }
 
@@ -214,20 +231,20 @@ async function callGeminiChat(
     { role: 'user', parts: buildGeminiParts(userPayload, attachments) }
   ];
 
-  const data = await fetchProviderJson<{ candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }>(
-    'Gemini API',
-    url,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: systemPrompt }] },
-        contents
-      })
-    }
-  );
-  const reply = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('\n').trim();
-  if (!reply) throw new Error('Réponse vide reçue de Gemini.');
+  const data = await fetchProviderJson('Gemini API', url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      system_instruction: { parts: [{ text: systemPrompt }] },
+      contents
+    })
+  });
+  const candidates = Array.isArray(data.candidates) ? data.candidates : [];
+  const first = isRecord(candidates[0]) ? candidates[0] : null;
+  const content = first && isRecord(first.content) ? first.content : null;
+  const parts = content && Array.isArray(content.parts) ? content.parts : [];
+  const reply = parts.map((p) => (isRecord(p) ? asText(p.text) ?? '' : '')).join('\n').trim();
+  if (!reply) throw new ProviderError('Réponse vide reçue de Gemini.');
   return reply;
 }
 
@@ -239,13 +256,14 @@ async function callAnthropicChat(
   messages: ChatTurn[]
 ): Promise<string> {
   const url = `${endpoint.replace(/\/+$/, '')}/messages`;
-  const data = await fetchProviderJson<{ content?: Array<{ type?: string; text?: string }> }>('Anthropic API', url, {
+  const data = await fetchProviderJson('Anthropic API', url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({ model, max_tokens: 2048, system: systemPrompt, messages })
   });
-  const reply = data.content?.map((c) => c.text ?? '').join('\n').trim();
-  if (!reply) throw new Error('Réponse vide reçue d’Anthropic.');
+  const blocks = Array.isArray(data.content) ? data.content : [];
+  const reply = blocks.map((c) => (isRecord(c) ? asText(c.text) ?? '' : '')).join('\n').trim();
+  if (!reply) throw new ProviderError('Réponse vide reçue d’Anthropic.');
   return reply;
 }
 

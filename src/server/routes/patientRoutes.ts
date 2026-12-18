@@ -27,12 +27,8 @@ import {
   withAuth,
   type AuthenticatedRequest
 } from '../http.js';
+import { buildNewPatientRecord, resolvePatientStatus } from '../domain.js';
 import type { VenusStore } from '../store.js';
-
-function resolveStatus(raw: unknown): PatientStatus {
-  if (raw === 'critique' || raw === 'vigilance') return raw;
-  return 'stable';
-}
 
 function findPatientOr404(store: VenusStore, req: AuthenticatedRequest, res: Response) {
   const ctx = store.findPatientContext(String(req.params.id ?? ''));
@@ -41,35 +37,6 @@ function findPatientOr404(store: VenusStore, req: AuthenticatedRequest, res: Res
     return null;
   }
   return ctx;
-}
-
-function buildNewPatientRecord(body: Record<string, unknown>, service: ServiceDef, authorName: string): PatientRecord {
-  const lastName = normalizeText(body.lastName).toUpperCase();
-  const firstName = normalizeText(body.firstName);
-  const bed = normalizeText(body.bed, service.rooms[0] ?? 'Salle 1');
-
-  return {
-    id: `pat-${randomUUID().slice(0, 8)}`,
-    bed,
-    name: `${lastName} ${firstName}`,
-    age: resolveAge(body.age, 50),
-    sex: body.sex === 'F' ? 'F' : 'H',
-    stayDay: 'J1',
-    status: resolveStatus(body.status),
-    dx: normalizeText(body.dx, 'Observation clinique en cours'),
-    alert: null,
-    time: 'À l’instant',
-    updateNote: 'Admission dans le service.',
-    labs: [],
-    clinicalUpdates: [{
-      id: `cu-${randomUUID().slice(0, 8)}`,
-      time: 'Aujourd’hui · Admission',
-      author: authorName,
-      note: `Admission ${service.name} · ${bed}.`,
-      attachments: []
-    }],
-    imaging: []
-  };
 }
 
 function handleGetWorkspace(store: VenusStore, res: Response, user: UserAccount): void {
@@ -90,7 +57,15 @@ function handleCreatePatient(store: VenusStore, req: AuthenticatedRequest, res: 
     return;
   }
 
-  const patient = buildNewPatientRecord(body, service, user.name);
+  const patient = buildNewPatientRecord({
+    lastName: normalizeText(body.lastName).toUpperCase(),
+    firstName: normalizeText(body.firstName),
+    sex: body.sex === 'F' ? 'F' : 'H',
+    age: body.age,
+    status: resolvePatientStatus(body.status),
+    bed: normalizeText(body.bed, service.rooms[0] ?? 'Salle 1'),
+    dx: normalizeText(body.dx, 'Observation clinique en cours')
+  }, service, user.name);
   store.admitPatient(service, patient);
   res.status(201).json({ serviceId: service.id, patient } satisfies PatientMutationResponse);
 }
@@ -170,6 +145,7 @@ function handleCreateUpdate(store: VenusStore, req: AuthenticatedRequest, res: R
     id: `cu-${randomUUID().slice(0, 8)}`,
     time: 'Aujourd’hui · À l’instant',
     author: user.name,
+    authorId: user.id,
     note: note || 'Document(s) clinique(s) joint(s).',
     noteHtml: typeof body.noteHtml === 'string' && body.noteHtml ? sanitizeHtmlFallback(body.noteHtml) : undefined,
     attachments
@@ -197,7 +173,10 @@ function findOwnedUpdateOrError(
     res.status(404).json({ error: 'Avis introuvable.' });
     return null;
   }
-  if (entry.author.trim().toLowerCase() !== user.name.trim().toLowerCase()) {
+  const isOwner = entry.authorId
+    ? entry.authorId === user.id
+    : entry.author.trim().toLowerCase() === user.name.trim().toLowerCase();
+  if (!isOwner) {
     res.status(403).json({ error: `Seul l’auteur de cet avis peut le ${actionWord}.` });
     return null;
   }
@@ -304,7 +283,7 @@ function handleCreateImaging(store: VenusStore, req: AuthenticatedRequest, res: 
     modality,
     title,
     date: normalizeText(body.date, formatCurrentTimestamp()),
-    author: normalizeText(body.author, user.name),
+    author: user.name,
     source: 'Saisie manuelle',
     indication: normalizeText(body.indication, 'Surveillance clinique'),
     findings: normalizeText(body.findings, conclusion),

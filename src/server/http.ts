@@ -4,6 +4,35 @@ import { SESSION_MAX_AGE_MS, type VenusStore } from './store.js';
 
 export const SESSION_COOKIE_NAME = 'venus_sid';
 
+/** Error carrying an explicit HTTP status; used to keep route error mapping consistent. */
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+    public readonly publicMessage = message
+  ) {
+    super(message);
+  }
+}
+
+/** Provider/upstream failure — mapped to 502 without leaking local stack details. */
+export class ProviderError extends ApiError {
+  constructor(message: string, public readonly cause?: unknown) {
+    super(502, message, message);
+  }
+}
+
+export function sendApiError(res: Response, status: number, message: string): void {
+  res.status(status).json({ error: message });
+}
+
+/** Logs the real failure server-side and returns a generic 500 payload to clients. */
+export function sendInternalError(res: Response, err: unknown, context: string): void {
+  const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+  console.error(`VENUS ${context}: ${detail}`);
+  res.status(500).json({ error: 'Erreur interne du serveur VENUS.' });
+}
+
 export interface AuthenticatedRequest extends Request {
   venusUser?: UserAccount;
   venusSessionId?: string;

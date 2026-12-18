@@ -39,6 +39,47 @@ async function createTestClient(baseUrl: string): Promise<TestClient> {
   return client;
 }
 
+test('VENUS API: staff chat GET stays read-only and imaging author is session-bound', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'venus-test-contracts-'));
+  const rootDir = process.cwd();
+  const { app } = createApp({
+    dataDir: tmpDir,
+    publicDir: path.join(rootDir, 'public'),
+    assetsDir: path.join(rootDir, 'assets'),
+    promptPath: path.join(rootDir, 'prompts', 'staff-medical-system-prompt.md')
+  });
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const c = await createTestClient(`http://127.0.0.1:${port}`);
+    await c.req('POST', '/api/auth/quick-login', {});
+    await c.req('PUT', '/api/staff/config', {
+      provider: 'deepseek',
+      model: 'deepseek-reasoner',
+      apiKey: 'demo',
+      anonymize: true
+    });
+
+    const chat = await c.req<{ messages: unknown[] }>('GET', '/api/staff/chat/r1');
+    assert.equal(chat.status, 200);
+    assert.deepEqual(chat.data.messages, []);
+
+    const imaging = await c.req<{ report: { author: string } }>('POST', '/api/patients/r1/imaging', {
+      modality: 'TDM / Scanner',
+      title: 'TDM de contrôle',
+      conclusion: 'Pas d’anomalie',
+      author: 'Dr USURPATEUR'
+    });
+    assert.equal(imaging.status, 201);
+    assert.equal(imaging.data.report.author, 'Dr MOUDENE Anas');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('VENUS API: auth, per-user encrypted AI key, doctor note ownership, and persistent WhatsApp', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'venus-test-'));
   const rootDir = process.cwd();
