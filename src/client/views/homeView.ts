@@ -1,10 +1,43 @@
+import type { AlertItem } from '../../shared/types.js';
 import { escapeHtml } from '../dom.js';
 import { clientState } from '../state.js';
 
+function renderAlertRow(a: AlertItem): string {
+  const isCrit = a.severity === 'critique';
+  const clickable = Boolean(a.targetType);
+  return `
+    <div
+      ${clickable ? `data-action="open-alert" data-target-type="${escapeHtml(a.targetType)}" data-service-id="${escapeHtml(a.serviceId)}" data-patient-id="${escapeHtml(a.patientId)}" data-queue-id="${escapeHtml(a.queueId)}"` : ''}
+      class="px-4 py-3 flex items-start gap-2.5 transition-colors ${clickable ? 'cursor-pointer hover:bg-[#F3ECE0]' : ''}"
+    >
+      <span class="mt-1.5 w-2 h-2 rounded-full shrink-0 ${isCrit ? 'bg-red-600' : 'bg-amber-500'}"></span>
+      <div class="min-w-0 flex-1 space-y-0.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold truncate" style="color: var(--ink);">${escapeHtml(a.title)}</span>
+          <span class="text-[11px] tabular-nums shrink-0" style="color: var(--ink-muted);">${escapeHtml(a.time)}</span>
+        </div>
+        <div class="text-[11px] truncate" style="color: var(--ink-muted);">${escapeHtml(a.location)}</div>
+        <div class="text-xs font-bold tabular-nums ${isCrit ? 'text-red-700' : 'text-amber-800'}">
+          ${escapeHtml(a.message)}
+        </div>
+      </div>
+      <button
+        type="button"
+        data-action="dismiss-alert"
+        data-alert-id="${escapeHtml(a.id)}"
+        title="Marquer comme vu"
+        class="w-6 h-6 rounded-md border flex items-center justify-center text-xs font-bold cursor-pointer hover:bg-emerald-50 hover:text-emerald-800 shrink-0"
+        style="border-color: var(--card-border); color: var(--ink-muted);"
+      >
+        ✓
+      </button>
+    </div>
+  `;
+}
+
 function renderAlertsPanel(): string {
-  const alerts = clientState.alerts;
+  const { alerts, dismissedCount } = clientState.workspace;
   const critCount = alerts.filter((a) => a.severity === 'critique').length;
-  const dismissedCount = clientState.dismissedCount;
 
   return `
     <section class="rounded-2xl border shadow-sm overflow-hidden border-t-4 border-t-red-600" style="background-color: var(--card-bg); border-color: var(--card-border);">
@@ -36,38 +69,7 @@ function renderAlertsPanel(): string {
         ${
           alerts.length === 0
             ? `<div class="p-6 text-center text-xs" style="color: var(--ink-muted);">Aucune alerte active pour le moment.</div>`
-            : alerts.map((a) => {
-                const isCrit = a.severity === 'critique';
-                const clickable = Boolean(a.targetType);
-                return `
-                  <div
-                    ${clickable ? `data-action="open-alert" data-target-type="${escapeHtml(a.targetType)}" data-service-id="${escapeHtml(a.serviceId)}" data-patient-id="${escapeHtml(a.patientId)}" data-queue-id="${escapeHtml(a.queueId)}"` : ''}
-                    class="px-4 py-3 flex items-start gap-2.5 transition-colors ${clickable ? 'cursor-pointer hover:bg-[#F3ECE0]' : ''}"
-                  >
-                    <span class="mt-1.5 w-2 h-2 rounded-full shrink-0 ${isCrit ? 'bg-red-600' : 'bg-amber-500'}"></span>
-                    <div class="min-w-0 flex-1 space-y-0.5">
-                      <div class="flex items-center justify-between gap-2">
-                        <span class="text-xs font-bold truncate" style="color: var(--ink);">${escapeHtml(a.title)}</span>
-                        <span class="text-[11px] tabular-nums shrink-0" style="color: var(--ink-muted);">${escapeHtml(a.time)}</span>
-                      </div>
-                      <div class="text-[11px] truncate" style="color: var(--ink-muted);">${escapeHtml(a.location)}</div>
-                      <div class="text-xs font-bold tabular-nums ${isCrit ? 'text-red-700' : 'text-amber-800'}">
-                        ${escapeHtml(a.message)}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      data-action="dismiss-alert"
-                      data-alert-id="${escapeHtml(a.id)}"
-                      title="Marquer comme vu"
-                      class="w-6 h-6 rounded-md border flex items-center justify-center text-xs font-bold cursor-pointer hover:bg-emerald-50 hover:text-emerald-800 shrink-0"
-                      style="border-color: var(--card-border); color: var(--ink-muted);"
-                    >
-                      ✓
-                    </button>
-                  </div>
-                `;
-              }).join('')
+            : alerts.map(renderAlertRow).join('')
         }
       </div>
 
@@ -85,9 +87,10 @@ function renderAlertsPanel(): string {
 }
 
 export function renderHomeView(): string {
-  const queueCount = clientState.whatsapp.queue.length;
-  const connected = clientState.whatsapp.connected;
-  const greetingName = escapeHtml(clientState.currentUser?.shortGreeting || clientState.currentUser?.name || 'Dr ANAS');
+  const queueCount = clientState.whatsapp.data.queue.length;
+  const connected = clientState.whatsapp.data.connected;
+  const user = clientState.auth.currentUser;
+  const greetingName = escapeHtml(user?.shortGreeting || user?.name || 'Dr ANAS');
 
   return `
     <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">

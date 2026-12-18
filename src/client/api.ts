@@ -7,16 +7,21 @@ import type {
   WorkspaceSnapshot
 } from '../shared/types.js';
 
-async function requestJson<T>(url: string, options: RequestInit = {}): Promise<T> {
+async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
+  const reqOptions = options ?? {};
   const response = await fetch(url, {
-    credentials: 'same-origin',
-    ...options,
+    ...reqOptions,
     headers: {
       'Content-Type': 'application/json',
-      ...(options.headers ?? {})
+      ...(reqOptions.headers ?? {})
     }
   });
-  const data = (await response.json().catch(() => ({}))) as T & { error?: string };
+  let data = {} as T & { error?: string };
+  try {
+    data = (await response.json()) as T & { error?: string };
+  } catch {
+    data = {} as T & { error?: string };
+  }
   if (!response.ok) {
     throw new Error(data.error || `Erreur serveur (${response.status})`);
   }

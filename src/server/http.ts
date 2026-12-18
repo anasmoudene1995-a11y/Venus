@@ -4,6 +4,13 @@ import type { VenusStore } from './store.js';
 
 export const SESSION_COOKIE_NAME = 'venus_sid';
 
+const SESSION_DAYS = 30;
+const HOURS_PER_DAY = 24;
+const MINUTES_PER_HOUR = 60;
+const SECONDS_PER_MINUTE = 60;
+const MS_PER_SECOND = 1e3;
+const SESSION_MAX_AGE_MS = SESSION_DAYS * HOURS_PER_DAY * MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MS_PER_SECOND;
+
 export interface AuthenticatedRequest extends Request {
   venusUser?: UserAccount;
   venusSessionId?: string;
@@ -32,7 +39,7 @@ export function setSessionCookie(res: Response, sessionId: string): void {
     httpOnly: true,
     sameSite: 'lax',
     path: '/',
-    maxAge: 30 * 24 * 60 * 60 * 1000
+    maxAge: SESSION_MAX_AGE_MS
   });
 }
 
@@ -53,6 +60,15 @@ export function requireAuth(store: VenusStore) {
     req.venusSessionId = sid;
     next();
   };
+}
+
+/** Returns the authenticated request user or writes HTTP 401 when missing. */
+export function getAuthenticatedUser(req: AuthenticatedRequest, res: Response): UserAccount | null {
+  if (!req.venusUser) {
+    res.status(401).json({ error: 'Authentification requise.' });
+    return null;
+  }
+  return req.venusUser;
 }
 
 export function sanitizeBasicHtml(rawHtml: string): string {

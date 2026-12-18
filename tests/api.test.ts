@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createApp } from '../src/server/app.js';
+import { createApp } from '../src/server/app';
 
 interface TestClient {
   baseUrl: string;

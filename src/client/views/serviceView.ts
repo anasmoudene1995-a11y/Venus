@@ -77,7 +77,7 @@ export function renderServiceView(service: ServiceDef): string {
 }
 
 export function renderSearchResultsView(): string {
-  const q = clientState.searchQuery;
+  const q = clientState.nav.searchQuery;
   const matches = allPatientsFlat().filter(({ service, patient }) =>
     `${patient.name} ${patient.bed} ${patient.dx} ${service.name}`.toLowerCase().includes(q)
   );
@@ -88,7 +88,7 @@ export function renderSearchResultsView(): string {
         <div class="space-y-2">
           ${renderBackHomeButton()}
           <div class="flex flex-wrap items-center gap-2.5">
-            <h1 class="text-xl md:text-2xl font-bold tracking-tight">Recherche : « ${escapeHtml(clientState.searchQuery)} »</h1>
+            <h1 class="text-xl md:text-2xl font-bold tracking-tight">Recherche : « ${escapeHtml(q)} »</h1>
             <span class="tabular-nums rounded-full px-2.5 py-0.5 text-xs font-semibold" style="background-color: var(--card-subtle); color: var(--ink-muted);">
               ${matches.length} résultat${matches.length > 1 ? 's' : ''}
             </span>
@@ -112,6 +112,7 @@ export function renderSearchResultsView(): string {
 }
 
 export function renderArchivesView(): string {
+  const archived = clientState.workspace.archivedPatients;
   return `
     <section class="rounded-2xl border overflow-hidden" style="background-color: var(--card-bg); border-color: var(--card-border);">
       <div class="px-5 py-3.5 border-b flex items-center justify-between gap-2" style="border-color: var(--card-border);">
@@ -123,9 +124,9 @@ export function renderArchivesView(): string {
       </div>
       <div class="divide-y" style="border-color: var(--card-border);">
         ${
-          clientState.archivedPatients.length === 0
+          archived.length === 0
             ? '<div class="p-8 text-center text-xs" style="color: var(--ink-muted);">Aucun séjour clôturé pour le moment. Ouvrez une fiche malade puis cliquez sur « Sortie » pour tester l’archivage.</div>'
-            : clientState.archivedPatients.map((a) => `
+            : archived.map((a) => `
                 <div class="px-5 py-4 space-y-1">
                   <div class="flex items-center justify-between gap-2 text-xs">
                     <div class="flex items-center gap-2">

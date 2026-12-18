@@ -12,16 +12,57 @@ export function formatStaffRichMessage(text: string): string {
   return escapeHtml(text || '').replace(/\*\*(.+?)\*\*/g, '<strong class="font-bold">$1</strong>');
 }
 
-export function sanitizeRichHtml(rawHtml: string): string {
-  const tpl = document.createElement('template');
-  tpl.innerHTML = rawHtml || '';
-  tpl.content.querySelectorAll('script, style, iframe, object, embed').forEach((el) => el.remove());
-  tpl.content.querySelectorAll('*').forEach((el) => {
-    Array.from(el.attributes).forEach((attr) => {
-      if (attr.name.toLowerCase().startsWith('on')) el.removeAttribute(attr.name);
-    });
+function stripDangerousAttrs(doc: Document): void {
+  doc.body.querySelectorAll('script, style, iframe, object, embed').forEach((el) => el.remove());
+  doc.body.querySelectorAll('*').forEach((el) => {
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      const val = attr.value.trim().toLowerCase();
+      if (name.startsWith('on') || ((name === 'href' || name === 'src') && val.startsWith('javascript:'))) {
+        el.removeAttribute(attr.name);
+      }
+    }
   });
-  return tpl.innerHTML;
+}
+
+/** Sanitizes user-authored HTML fragments before storing or rendering in the clinical journal. */
+export function sanitizeRichHtml(rawHtml: string): string {
+  if (!rawHtml) return '';
+  if (typeof DOMParser === 'undefined') {
+    return rawHtml
+      .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+      .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, '')
+      .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, '')
+      .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  }
+  const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+  stripDangerousAttrs(doc);
+  return doc.body.innerHTML;
+}
+
+/** Safely mounts rendered HTML into a container without direct innerHTML assignment. */
+export function mountHtml(target: Element, html: string): void {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const nodes = Array.from(doc.body.childNodes).map((node) => target.ownerDocument.importNode(node, true));
+  target.replaceChildren(...nodes);
+}
+
+/** Populates a select element cleanly using Option nodes and safe textContent. */
+export function setSelectOptions(
+  select: HTMLSelectElement,
+  options: Array<{ value: string; label: string }>,
+  selectedValue?: string
+): void {
+  const nodes = options.map((opt) => {
+    const el = select.ownerDocument.createElement('option');
+    el.value = opt.value;
+    el.textContent = opt.label;
+    return el;
+  });
+  select.replaceChildren(...nodes);
+  if (selectedValue !== undefined) {
+    select.value = selectedValue;
+  }
 }
 
 export function statusDotHtml(status: PatientStatus): string {

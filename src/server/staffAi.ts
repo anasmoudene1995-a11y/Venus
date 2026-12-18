@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { formatLabValue, getValueFlag, PARAM_MAP } from '../shared/labParams.js';
+import { AI_PROVIDERS } from '../shared/providers.js';
 import type {
   AttachmentItem,
   PatientRecord,
@@ -8,11 +9,7 @@ import type {
   StaffChatMessage
 } from '../shared/types.js';
 
-function sanitizePatientContext(
-  service: ServiceDef,
-  patient: PatientRecord,
-  anonymize: boolean
-): string {
+function sanitizePatientContext(service: ServiceDef, patient: PatientRecord, anonymize: boolean): string {
   const displayName = anonymize ? `Patient #${patient.id.toUpperCase()}` : patient.name;
   const labsSummary = patient.labs
     .map((lab) => {
@@ -60,11 +57,9 @@ function buildSimulatedEbmReply(
 ): string {
   const q = question.toLowerCase();
   const latest = patient.labs[patient.labs.length - 1];
-  const first = patient.labs[0];
   const vals = latest?.values ?? {};
   const lastImg = patient.imaging[0];
   const lastNoteText = (patient.clinicalUpdates[0]?.note || patient.updateNote || '').replace(/<[^>]+>/g, '');
-
   const attLine = attachments.length > 0
     ? `• **Pièces jointes intégrées :** ${attachments.map((a) => `${a.kind} \`${a.name}\``).join(', ')} (mode aperçu local).\n`
     : '';
@@ -73,8 +68,7 @@ function buildSimulatedEbmReply(
     return (
       `**Alertes / Urgences immédiates (Red Flags) :**\n` +
       `• ${patient.alert ? `${patient.alert} (priorité de garde)` : 'Pas d’alerte biologique critique active.'}\n\n` +
-      `**Analyse du Staff :**\n` +
-      `${attLine}` +
+      `**Analyse du Staff :**\n${attLine}` +
       `• **Synthèse de relève (${service.name} · ${patient.bed}, ${patient.stayDay}) :** ${patient.dx} (statut : ${patient.status}).\n` +
       `• **Dernière évolution :** ${lastNoteText || 'Non renseignée.'}\n` +
       (lastImg ? `• **Imagerie clé (${lastImg.date}) :** ${lastImg.conclusion}\n` : '') +
@@ -82,10 +76,8 @@ function buildSimulatedEbmReply(
       `• **Bilan / Monitorage :** Reprise systématique des points critiques à la relève et contrôle biologique ciblé.\n` +
       `• **Stratégie thérapeutique :** Poursuite de la stratégie active avec réévaluation hémodynamique/respiratoire.\n` +
       `• **Alternatives :** Appel du senior en cas de variation des constantes.\n\n` +
-      `**Références clés :**\n` +
-      `• **SFAR / SRLF** — Sécurisation des transmissions médicales en réanimation.\n\n` +
-      `**Données manquantes :**\n` +
-      `• Diurèse horaire et bilan entrées/sorties des 24 dernières heures ?`
+      `**Références clés :**\n• **SFAR / SRLF** — Sécurisation des transmissions médicales en réanimation.\n\n` +
+      `**Données manquantes :**\n• Diurèse horaire et bilan entrées/sorties des 24 dernières heures ?`
     );
   }
 
@@ -93,32 +85,27 @@ function buildSimulatedEbmReply(
     return (
       `**Alertes / Urgences immédiates (Red Flags) :**\n` +
       `• **Hyperkaliémie menaçante à ${formatLabValue('k', vals.k)} mmol/L** associée à une **insuffisance rénale aiguë (Créat ${formatLabValue('creat', vals.creat)} µmol/L)** : risque rythmique ventriculaire immédiat.\n\n` +
-      `**Analyse du Staff :**\n` +
-      `${attLine}` +
+      `**Analyse du Staff :**\n${attLine}` +
       `• **Cinétique :** Choc septique pulmonaire en amélioration inflammatoire (CRP 245 → ${formatLabValue('crp', vals.crp)} mg/L, lactates 3,9 → ${formatLabValue('lactates', vals.lactates)} mmol/L) mais majoration de la kaliémie (4,3 → 6,3 mmol/L).\n\n` +
       `**Conduite à tenir proposée (Actionnable) :**\n` +
       `• **Bilan / Monitorage :** Scope continu + ECG 12 dérivations, K+ et gazométrie à H1–H2, diurèse horaire (objectif ≥ 0,5 mL/kg/h).\n` +
       `• **Stratégie thérapeutique :** Gluconate de Calcium 10 % 1 g IVL sur 3–5 min ; Insuline rapide 10 UI dans G30 % 250 mL IV (glycémie horaire) ; arrêt de tout apport potassique.\n` +
       `• **Alternatives :** Épuration extrarénale (EER) en urgence si K+ réfractaire ≥ 6,0 mmol/L ou anurie/acidose sévère.\n\n` +
-      `**Références clés :**\n` +
-      `• **SRLF / SFAR** & **KDIGO AKI** ; **Surviving Sepsis Campaign (2021)** (PAM ≥ 65 mmHg).\n\n` +
-      `**Données manquantes :**\n` +
-      `• Diurèse des dernières 6 heures ?\n` +
-      `• Régression des ondes T amples sur l’ECG post-Gluconate ?`
+      `**Références clés :**\n• **SRLF / SFAR** & **KDIGO AKI** ; **Surviving Sepsis Campaign (2021)** (PAM ≥ 65 mmHg).\n\n` +
+      `**Données manquantes :**\n• Diurèse des dernières 6 heures ?\n• Régression des ondes T amples sur l’ECG post-Gluconate ?`
     );
   }
 
   const abnormals = latest
     ? Object.entries(latest.values)
-        .map(([code, val]) => ({ code, val, flag: getValueFlag(code, val), def: PARAM_MAP[code], prev: first && first !== latest ? first.values[code] : undefined }))
+        .map(([code, val]) => ({ code, val, flag: getValueFlag(code, val), def: PARAM_MAP[code] }))
         .filter((x) => x.def && x.flag !== 'normal')
     : [];
 
   return (
     `**Alertes / Urgences immédiates (Red Flags) :**\n` +
-    (patient.alert ? `• **${patient.alert}**\n\n` : `• Aucune alerte critique active signalée.\n\n`) +
-    `**Analyse du Staff :**\n` +
-    `${attLine}` +
+    (patient.alert ? `• **${patient.alert}**\n\n` : '• Aucune alerte critique active signalée.\n\n') +
+    `**Analyse du Staff :**\n${attLine}` +
     `• **Contexte :** ${patient.name} (${service.name} · ${patient.bed}, ${patient.stayDay}) — ${patient.dx}.\n` +
     `• **Anomalies (${latest?.label ?? 'N/A'}) :** ${abnormals.map((x) => `${x.def?.short} ${formatLabValue(x.code, x.val)} ${x.def?.unit ?? ''}`).join(' ; ') || 'Bilan usuel'}.\n` +
     (lastImg ? `• **Imagerie (${lastImg.date}) :** ${lastImg.conclusion}\n` : '') +
@@ -126,11 +113,23 @@ function buildSimulatedEbmReply(
     `• **Bilan / Monitorage :** Contrôle ciblé des paramètres biologiques perturbés et surveillance des constantes.\n` +
     `• **Stratégie thérapeutique :** Adapter les posologies à la fonction rénale/hépatique et maintenir PAM ≥ 65 mmHg, SpO2 92–96 %.\n` +
     `• **Alternatives :** Réévaluation multidisciplinaire si non-amélioration clinique.\n\n` +
-    `**Références clés :**\n` +
-    `• **SFAR / SRLF / ESC / Surviving Sepsis Campaign (2021)**\n\n` +
-    `**Données manquantes :**\n` +
-    `• Constantes vitales actuelles et diurèse des dernières 24 heures ?`
+    `**Références clés :**\n• **SFAR / SRLF / ESC / Surviving Sepsis Campaign (2021)**\n\n` +
+    `**Données manquantes :**\n• Constantes vitales actuelles et diurèse des dernières 24 heures ?`
   );
+}
+
+interface ChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+async function readErrorBodySnippet(response: Response): Promise<string> {
+  try {
+    const errText = await response.text();
+    return errText.slice(0, 220) || response.statusText;
+  } catch {
+    return response.statusText;
+  }
 }
 
 async function callOpenAiCompatibleChat(
@@ -138,39 +137,33 @@ async function callOpenAiCompatibleChat(
   apiKey: string,
   model: string,
   systemPrompt: string,
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>,
-  extraHeaders: Record<string, string> = {}
+  messages: ChatTurn[]
 ): Promise<string> {
   const cleanEndpoint = endpoint.replace(/\/+$/, '');
-  const url = cleanEndpoint.endsWith('/chat/completions')
-    ? cleanEndpoint
-    : `${cleanEndpoint}/chat/completions`;
-
+  const url = cleanEndpoint.endsWith('/chat/completions') ? cleanEndpoint : `${cleanEndpoint}/chat/completions`;
   const response = await fetch(url, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-      ...extraHeaders
-    },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: 'system', content: systemPrompt }, ...messages],
-      temperature: 0.2
-    })
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({ model, messages: [{ role: 'system', content: systemPrompt }, ...messages], temperature: 0.2 })
   });
-
   if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    throw new Error(`Erreur API (${response.status}): ${errText.slice(0, 220) || response.statusText}`);
+    throw new Error(`Erreur API (${response.status}): ${await readErrorBodySnippet(response)}`);
   }
-
-  const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
+  const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
   const reply = data.choices?.[0]?.message?.content?.trim();
   if (!reply) throw new Error('Réponse vide reçue du fournisseur IA.');
   return reply;
+}
+
+function buildGeminiParts(promptText: string, attachments: AttachmentItem[]): Array<Record<string, unknown>> {
+  const parts: Array<Record<string, unknown>> = [{ text: promptText }];
+  for (const att of attachments) {
+    const commaIdx = att.dataUrl.indexOf(',');
+    if (commaIdx > 0 && att.dataUrl.startsWith('data:')) {
+      parts.push({ inline_data: { mime_type: att.mime, data: att.dataUrl.slice(commaIdx + 1) } });
+    }
+  }
+  return parts;
 }
 
 async function callGeminiChat(
@@ -180,16 +173,9 @@ async function callGeminiChat(
   promptText: string,
   attachments: AttachmentItem[]
 ): Promise<string> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const parts: Array<Record<string, unknown>> = [{ text: promptText }];
-
-  for (const att of attachments) {
-    const commaIdx = att.dataUrl.indexOf(',');
-    if (commaIdx > 0 && att.dataUrl.startsWith('data:')) {
-      const b64 = att.dataUrl.slice(commaIdx + 1);
-      parts.push({ inline_data: { mime_type: att.mime, data: b64 } });
-    }
-  }
+  const baseUrl = AI_PROVIDERS.gemini.baseUrl.replace(/\/+$/, '');
+  const url = `${baseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const parts = buildGeminiParts(promptText, attachments);
 
   const response = await fetch(url, {
     method: 'POST',
@@ -199,15 +185,10 @@ async function callGeminiChat(
       contents: [{ role: 'user', parts }]
     })
   });
-
   if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    throw new Error(`Erreur Gemini API (${response.status}): ${errText.slice(0, 220) || response.statusText}`);
+    throw new Error(`Erreur Gemini API (${response.status}): ${await readErrorBodySnippet(response)}`);
   }
-
-  const data = (await response.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
+  const data = (await response.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
   const reply = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('\n').trim();
   if (!reply) throw new Error('Réponse vide reçue de Gemini.');
   return reply;
@@ -217,38 +198,44 @@ async function callAnthropicChat(
   apiKey: string,
   model: string,
   systemPrompt: string,
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>
+  messages: ChatTurn[]
 ): Promise<string> {
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
+  const url = `${AI_PROVIDERS.anthropic.baseUrl.replace(/\/+$/, '')}/messages`;
+  const response = await fetch(url, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01'
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: 2048,
-      system: systemPrompt,
-      messages
-    })
+    headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model, max_tokens: 2048, system: systemPrompt, messages })
   });
-
   if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    throw new Error(`Erreur Anthropic API (${response.status}): ${errText.slice(0, 220) || response.statusText}`);
+    throw new Error(`Erreur Anthropic API (${response.status}): ${await readErrorBodySnippet(response)}`);
   }
-
-  const data = (await response.json()) as {
-    content?: Array<{ type?: string; text?: string }>;
-  };
+  const data = (await response.json()) as { content?: Array<{ type?: string; text?: string }> };
   const reply = data.content?.map((c) => c.text ?? '').join('\n').trim();
   if (!reply) throw new Error('Réponse vide reçue d’Anthropic.');
   return reply;
 }
 
-/** Builds an initial or follow-up Staff Médical message using configured cloud AI or demo key fallback. */
-export async function runStaffAiTurn(params: {
+function buildDemoMessage(
+  modelName: string,
+  service: ServiceDef | null,
+  patient: PatientRecord | null,
+  allServices: ServiceDef[],
+  question: string,
+  attachments: AttachmentItem[]
+): StaffChatMessage {
+  if (service && patient) {
+    return { id: randomUUID(), role: 'ai', time: `${modelName} · Aperçu local`, text: buildSimulatedEbmReply(service, patient, question, attachments) };
+  }
+  const crits = allServices.flatMap((s) => s.patients.filter((p) => p.status === 'critique').map((p) => ({ s, p })));
+  const totalCount = allServices.reduce((acc, s) => acc + s.patients.length, 0);
+  const text =
+    `**Alertes / Urgences immédiates (Red Flags) :**\n` +
+    crits.map((x) => `• **${x.p.name}** (${x.s.name} · ${x.p.bed}) : ${x.p.alert || x.p.dx}`).join('\n') +
+    `\n\n**Analyse du Staff :**\n• Tour de garde global (${totalCount} malades).\n\n**Conduite à tenir proposée (Actionnable) :**\n• Sélectionnez un dossier précis pour la stratégie détaillée.\n\n**Références clés :**\n• **SFAR / SRLF / Surviving Sepsis Campaign (2021)**\n\n**Données manquantes :**\n• Dossier prioritaire à ouvrir ?`;
+  return { id: randomUUID(), role: 'ai', time: `${modelName} · Aperçu local`, text };
+}
+
+export interface RunStaffAiParams {
   cfg: StaffAiConfig;
   systemPrompt: string;
   history: StaffChatMessage[];
@@ -257,22 +244,15 @@ export async function runStaffAiTurn(params: {
   service: ServiceDef | null;
   patient: PatientRecord | null;
   allServices: ServiceDef[];
-}): Promise<StaffChatMessage> {
+}
+
+/** Builds an initial or follow-up Staff Médical message using configured cloud AI or demo key fallback. */
+export async function runStaffAiTurn(params: RunStaffAiParams): Promise<StaffChatMessage> {
   const { cfg, systemPrompt, history, question, attachments, service, patient, allServices } = params;
-  const modelName = cfg.model || cfg.customModel || 'deepseek-reasoner';
+  const modelName = cfg.model || cfg.customModel || AI_PROVIDERS.deepseek.defaultModel;
 
   if (cfg.apiKey.trim().toLowerCase() === 'demo') {
-    let text: string;
-    if (service && patient) {
-      text = buildSimulatedEbmReply(service, patient, question, attachments);
-    } else {
-      const crits = allServices.flatMap((s) => s.patients.filter((p) => p.status === 'critique').map((p) => ({ s, p })));
-      text =
-        `**Alertes / Urgences immédiates (Red Flags) :**\n` +
-        crits.map((x) => `• **${x.p.name}** (${x.s.name} · ${x.p.bed}) : ${x.p.alert || x.p.dx}`).join('\n') +
-        `\n\n**Analyse du Staff :**\n• Tour de garde global (${allServices.reduce((acc, s) => acc + s.patients.length, 0)} malades).\n\n**Conduite à tenir proposée (Actionnable) :**\n• Sélectionnez un dossier précis pour la stratégie détaillée.\n\n**Références clés :**\n• **SFAR / SRLF / Surviving Sepsis Campaign (2021)**\n\n**Données manquantes :**\n• Dossier prioritaire à ouvrir ?`;
-    }
-    return { id: randomUUID(), role: 'ai', time: `${modelName} · Aperçu local`, text };
+    return buildDemoMessage(modelName, service, patient, allServices, question, attachments);
   }
 
   const contextBlock = service && patient
@@ -284,7 +264,6 @@ export async function runStaffAiTurn(params: {
   const attachmentNote = attachments.length > 0
     ? `\n\nPièces jointes fournies : ${attachments.map((a) => `${a.kind} (${a.name})`).join(', ')}`
     : '';
-
   const userPayload = `CONTEXTE DOSSIER :\n${contextBlock}${attachmentNote}\n\nQUESTION DU CLINICIEN :\n${question}`;
 
   const mappedHistory: Array<{ role: 'user' | 'assistant'; content: string }> = history.slice(-6).map((m) => ({
@@ -299,10 +278,8 @@ export async function runStaffAiTurn(params: {
   } else if (cfg.provider === 'anthropic') {
     replyText = await callAnthropicChat(cfg.apiKey, modelName, systemPrompt, mappedHistory);
   } else {
-    const endpoint = cfg.baseUrl || (
-      cfg.provider === 'openai' ? 'https://api.openai.com/v1' : 'https://api.deepseek.com'
-    );
-    replyText = await callOpenAiCompatibleChat(endpoint, cfg.apiKey, modelName, systemPrompt, mappedHistory);
+    const fallbackUrl = cfg.provider === 'openai' ? AI_PROVIDERS.openai.baseUrl : AI_PROVIDERS.deepseek.baseUrl;
+    replyText = await callOpenAiCompatibleChat(cfg.baseUrl || fallbackUrl, cfg.apiKey, modelName, systemPrompt, mappedHistory);
   }
 
   return { id: randomUUID(), role: 'ai', time: `${modelName} · Staff`, text: replyText };

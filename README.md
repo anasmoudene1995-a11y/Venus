@@ -35,3 +35,14 @@ Application desktop Windows dédiée à l'exploitation des bilans biologiques et
 ## Ressources visuelles (`assets/`)
 - `assets/logo-venus-beige.png` : logo VENUS transparent beige (`#F4EFE6`) pour fonds vert olive.
 - `assets/logo-venus-dark.png` : logo VENUS transparent sombre pour fonds clairs.
+
+---
+
+## Application web & commandes
+- `npm run typecheck` : vérification stricte TypeScript (`tsc --noEmit`).
+- `npm run build:server` : compilation du serveur Express TypeScript vers `dist/server/`.
+- `npm run build:client` : bundle esbuild du client vers `public/app.js`.
+- `npm run build:css` : génération CSS Tailwind vers `public/styles.css`.
+- `npm run build` : build complet serveur + client + CSS.
+- `npm run start` : lancement du serveur web local (`http://127.0.0.1:3000`).
+- `npm test` : exécution de la suite de tests (`tsx --test tests/*.test.ts`).

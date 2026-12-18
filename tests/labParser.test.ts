@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseLabReportText } from '../src/server/labParser.js';
-import { formatLabValue, getValueFlag } from '../src/shared/labParams.js';
+import { parseLabReportText } from '../src/server/labParser';
+import { formatLabValue, getValueFlag } from '../src/shared/labParams';
 
 test('parseLabReportText normalizes g/L to g/dL and flags critical values', () => {
   const sample = `

@@ -19,6 +19,12 @@
   --accent: #24211D;
   --accent-soft: #EDE5D6;
   --accent-ink: #3D3830;
+
+  --swatch-ink: #1C1A17;
+  --swatch-olive: #3C5C37;
+  --swatch-red: #B91C1C;
+  --swatch-blue: #1D4ED8;
+  --swatch-amber: #B45309;
 }
 
 body {

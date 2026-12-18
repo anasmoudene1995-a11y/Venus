@@ -25,7 +25,7 @@ export type ModalKind =
   | 'preview_attachment'
   | 'staff_prompt';
 
-export interface ClientState {
+export interface AuthViewState {
   authenticated: boolean;
   currentUser: SafeUserAccount | null;
   rememberedAccount: SafeUserAccount | null;
@@ -35,12 +35,16 @@ export interface ClientState {
   regShowPwd: boolean;
   loginRemember: boolean;
   loginNotice: string;
+}
 
+export interface WorkspaceViewState {
   services: ServiceDef[];
   archivedPatients: ArchivedPatient[];
   alerts: AlertItem[];
   dismissedCount: number;
+}
 
+export interface NavigationState {
   view: ActiveView;
   selectedServiceId: string;
   selectedPatientId: string;
@@ -48,111 +52,143 @@ export interface ClientState {
   newPatientDefaultServiceId: string | null;
   searchQuery: string;
   sidebarCollapsed: boolean;
+}
 
-  whatsapp: WhatsAppState;
+export interface WhatsAppViewState {
+  data: WhatsAppState;
   selectedQueueId: string | null;
   showRawText: boolean;
+}
 
-  staffConfig: SafeStaffAiConfig;
-  staffPatientId: string;
-  staffChats: Record<string, StaffChatMessage[]>;
-  staffDraftAttachments: AttachmentItem[];
-  staffSetupProvider: StaffProviderId;
-  staffSetupShowKey: boolean;
-  staffSetupError: string;
-  staffBusy: boolean;
+export interface StaffViewState {
+  config: SafeStaffAiConfig;
+  patientId: string;
+  chats: Record<string, StaffChatMessage[]>;
+  draftAttachments: AttachmentItem[];
+  setupProvider: StaffProviderId;
+  setupShowKey: boolean;
+  setupError: string;
+  busy: boolean;
+}
 
+export interface ClinicalEditorState {
   labGroupFilter: string;
   onlyAbnormal: boolean;
   imagingModalityFilter: string;
   selectedImagingId: string | null;
-
   draftNoteHtml: string;
   draftAttachments: AttachmentItem[];
   editingUpdateId: string | null;
   selectedNoteAuthor: string;
   noteAuthorError: string;
   previewAttachment: AttachmentItem | null;
+}
 
+export interface UiFeedbackState {
   modal: ModalKind;
   toastMessage: string;
   toastActionHtml: string;
 }
 
+export interface ClientState {
+  auth: AuthViewState;
+  workspace: WorkspaceViewState;
+  nav: NavigationState;
+  whatsapp: WhatsAppViewState;
+  staff: StaffViewState;
+  clinical: ClinicalEditorState;
+  ui: UiFeedbackState;
+}
+
 const baseAi = defaultStaffAiConfig();
 
-export const clientState: ClientState = {
-  authenticated: false,
-  currentUser: null,
-  rememberedAccount: null,
-  doctors: [],
-  authMode: 'quick',
-  loginShowPwd: false,
-  regShowPwd: false,
-  loginRemember: true,
-  loginNotice: '',
+export function createInitialClientState(): ClientState {
+  return {
+    auth: {
+      authenticated: false,
+      currentUser: null,
+      rememberedAccount: null,
+      doctors: [],
+      authMode: 'quick',
+      loginShowPwd: false,
+      regShowPwd: false,
+      loginRemember: true,
+      loginNotice: ''
+    },
+    workspace: {
+      services: [],
+      archivedPatients: [],
+      alerts: [],
+      dismissedCount: 0
+    },
+    nav: {
+      view: 'home',
+      selectedServiceId: 'reanimation',
+      selectedPatientId: 'r1',
+      activeTab: 'updates',
+      newPatientDefaultServiceId: null,
+      searchQuery: '',
+      sidebarCollapsed: false
+    },
+    whatsapp: {
+      data: {
+        connected: false,
+        waStep: 'qr',
+        discussions: [],
+        queue: []
+      },
+      selectedQueueId: null,
+      showRawText: false
+    },
+    staff: {
+      config: {
+        configured: false,
+        provider: baseAi.provider,
+        model: baseAi.model,
+        customModel: baseAi.customModel,
+        hasApiKey: false,
+        apiKeyMasked: '',
+        baseUrl: baseAi.baseUrl,
+        anonymize: true,
+        systemPrompt: ''
+      },
+      patientId: 'r1',
+      chats: {},
+      draftAttachments: [],
+      setupProvider: 'deepseek',
+      setupShowKey: false,
+      setupError: '',
+      busy: false
+    },
+    clinical: {
+      labGroupFilter: 'Tous',
+      onlyAbnormal: false,
+      imagingModalityFilter: 'Toutes',
+      selectedImagingId: null,
+      draftNoteHtml: '',
+      draftAttachments: [],
+      editingUpdateId: null,
+      selectedNoteAuthor: '',
+      noteAuthorError: '',
+      previewAttachment: null
+    },
+    ui: {
+      modal: null,
+      toastMessage: '',
+      toastActionHtml: ''
+    }
+  };
+}
 
-  services: [],
-  archivedPatients: [],
-  alerts: [],
-  dismissedCount: 0,
+export const clientState: ClientState = createInitialClientState();
 
-  view: 'home',
-  selectedServiceId: 'reanimation',
-  selectedPatientId: 'r1',
-  activeTab: 'updates',
-  newPatientDefaultServiceId: null,
-  searchQuery: '',
-  sidebarCollapsed: false,
-
-  whatsapp: {
-    connected: false,
-    waStep: 'qr',
-    discussions: [],
-    queue: []
-  },
-  selectedQueueId: null,
-  showRawText: false,
-
-  staffConfig: {
-    configured: false,
-    provider: baseAi.provider,
-    model: baseAi.model,
-    customModel: baseAi.customModel,
-    hasApiKey: false,
-    apiKeyMasked: '',
-    baseUrl: baseAi.baseUrl,
-    anonymize: true,
-    systemPrompt: ''
-  },
-  staffPatientId: 'r1',
-  staffChats: {},
-  staffDraftAttachments: [],
-  staffSetupProvider: 'deepseek',
-  staffSetupShowKey: false,
-  staffSetupError: '',
-  staffBusy: false,
-
-  labGroupFilter: 'Tous',
-  onlyAbnormal: false,
-  imagingModalityFilter: 'Toutes',
-  selectedImagingId: null,
-
-  draftNoteHtml: '',
-  draftAttachments: [],
-  editingUpdateId: null,
-  selectedNoteAuthor: '',
-  noteAuthorError: '',
-  previewAttachment: null,
-
-  modal: null,
-  toastMessage: '',
-  toastActionHtml: ''
-};
+export function resetClientState(): void {
+  Object.assign(clientState, createInitialClientState());
+}
 
 export function allPatientsFlat(): Array<{ service: ServiceDef; patient: PatientRecord }> {
   const list: Array<{ service: ServiceDef; patient: PatientRecord }> = [];
-  for (const service of clientState.services) {
+  for (const service of clientState.workspace.services) {
     for (const patient of service.patients) {
       list.push({ service, patient });
     }
@@ -161,9 +197,9 @@ export function allPatientsFlat(): Array<{ service: ServiceDef; patient: Patient
 }
 
 export function getCurrentPatientContext(): { service: ServiceDef; patient: PatientRecord } | null {
-  return allPatientsFlat().find((x) => x.patient.id === clientState.selectedPatientId) ?? null;
+  return allPatientsFlat().find((x) => x.patient.id === clientState.nav.selectedPatientId) ?? null;
 }
 
 export function getCurrentUserName(): string {
-  return (clientState.currentUser?.name || 'Dr MOUDENE Anas').trim();
+  return (clientState.auth.currentUser?.name || 'Dr MOUDENE Anas').trim();
 }
