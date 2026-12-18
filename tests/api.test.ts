@@ -39,6 +39,79 @@ async function createTestClient(baseUrl: string): Promise<TestClient> {
   return client;
 }
 
+test('VENUS API: transfer/discharge invariants and WhatsApp create-new admission', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'venus-test-mutations-'));
+  const rootDir = process.cwd();
+  const { app } = createApp({
+    dataDir: tmpDir,
+    publicDir: path.join(rootDir, 'public'),
+    assetsDir: path.join(rootDir, 'assets'),
+    promptPath: path.join(rootDir, 'prompts', 'staff-medical-system-prompt.md')
+  });
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const c = await createTestClient(`http://127.0.0.1:${port}`);
+    await c.req('POST', '/api/auth/quick-login', {});
+
+    const transfer = await c.req<{ serviceId: string; patient: { bed: string; clinicalUpdates: unknown[] } }>(
+      'POST',
+      '/api/patients/r1/transfer',
+      { targetServiceId: 'urgences', targetRoom: 'Salle 3' }
+    );
+    assert.equal(transfer.status, 200);
+    assert.equal(transfer.data.serviceId, 'urgences');
+    assert.equal(transfer.data.patient.bed, 'Salle 3');
+    assert.equal(transfer.data.patient.clinicalUpdates.length > 0, true);
+
+    const missingTransfer = await c.req<{ error: string }>('POST', '/api/patients/r1/transfer', {
+      targetServiceId: 'inconnu'
+    });
+    assert.equal(missingTransfer.status, 400);
+
+    const discharge = await c.req<{ archived: { patient: { id: string } }; serviceId: string }>(
+      'POST',
+      '/api/patients/r1/discharge',
+      { reason: 'Transfert externe', note: 'Sortie validée' }
+    );
+    assert.equal(discharge.status, 200);
+    assert.equal(discharge.data.archived.patient.id, 'r1');
+    assert.equal(discharge.data.serviceId, 'urgences');
+
+    const workspace = await c.req<{ services: Array<{ id: string; patients: Array<{ id: string }> }>; archivedPatients: unknown[] }>('GET', '/api/workspace');
+    assert.equal(workspace.data.services.some((s) => s.patients.some((p) => p.id === 'r1')), false);
+    assert.equal(workspace.data.archivedPatients.length > 0, true);
+
+    const sim = await c.req<{ item: { id: string } }>('POST', '/api/whatsapp/simulate', {});
+    const created = await c.req<{
+      serviceId: string;
+      patient: { name: string; status: string; labs: unknown[] };
+      whatsapp: { queue: Array<{ id: string }> };
+    }>(
+      'POST',
+      `/api/whatsapp/queue/${sim.data.item.id}/validate`,
+      {
+        createNewMode: true,
+        newLastName: 'NOUVEAU',
+        newFirstName: 'Patient',
+        newAge: '55',
+        newServiceId: 'reanimation',
+        newBed: 'Box 2',
+        values: [{ code: 'hb', value: '12.4' }]
+      }
+    );
+    assert.equal(created.status, 200);
+    assert.equal(created.data.patient.name, 'NOUVEAU Patient');
+    assert.equal(created.data.patient.labs.length, 1);
+    assert.equal(created.data.whatsapp.queue.some((q) => q.id === sim.data.item.id), false);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('VENUS API: staff chat GET stays read-only and imaging author is session-bound', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'venus-test-contracts-'));
   const rootDir = process.cwd();

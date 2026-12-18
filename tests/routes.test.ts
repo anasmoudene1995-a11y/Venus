@@ -152,3 +152,77 @@ test('VENUS routers handle CRUD, negative validation/auth branches, neonatal age
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('VENUS routers map staff chat errors/contracts (403/400/404/502) and keep GET read-only', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'venus-routes-staff-'));
+  const store = new VenusStore(tmpDir);
+  const app = express();
+  app.use(express.json());
+  app.use('/api/auth', createAuthRouter(store));
+  app.use('/api/staff', createStaffRouter(store));
+
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const base = `http://127.0.0.1:${port}`;
+    const ql = await fetch(`${base}/api/auth/quick-login`, { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' } });
+    const cookie = (ql.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    const callJson = async <T>(method: string, route: string, payload?: unknown) => {
+      const res = await fetch(`${base}${route}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: payload !== undefined ? JSON.stringify(payload) : undefined
+      });
+      return { status: res.status, data: (await res.json()) as T };
+    };
+
+    // Not configured -> GET/POST both blocked with 403 (no thread side effect)
+    const getBeforeCfg = await callJson<{ error: string }>('GET', '/api/staff/chat/r1');
+    assert.equal(getBeforeCfg.status, 403);
+    const postBeforeCfg = await callJson<{ error: string }>('POST', '/api/staff/chat/r1', { message: 'test' });
+    assert.equal(postBeforeCfg.status, 403);
+
+    await callJson('PUT', '/api/staff/config', { provider: 'deepseek', model: 'deepseek-reasoner', apiKey: 'demo', anonymize: true });
+
+    // Read-only GET returns empty thread for a valid patient; unknown patient is 404
+    const empty = await callJson<{ messages: unknown[] }>('GET', '/api/staff/chat/r1');
+    assert.equal(empty.status, 200);
+    assert.deepEqual(empty.data.messages, []);
+    const missing = await callJson<{ error: string }>('GET', '/api/staff/chat/nope');
+    assert.equal(missing.status, 404);
+
+    // Bad request shapes
+    const missingMsg = await callJson<{ error: string }>('POST', '/api/staff/chat/r1', { message: '   ' });
+    assert.equal(missingMsg.status, 400);
+    const badAttachment = await callJson<{ error: string }>('POST', '/api/staff/chat/r1', {
+      message: 'ok',
+      attachments: [{ nope: true }]
+    });
+    assert.equal(badAttachment.status, 400);
+
+    // Provider failure is mapped to 502 with a public error and preserved messages array
+    await callJson('PUT', '/api/staff/config', {
+      provider: 'custom',
+      model: 'test-model',
+      baseUrl: 'http://127.0.0.1:9/v1',
+      apiKey: 'real-key',
+      anonymize: true
+    });
+    const failed = await callJson<{ error: string; messages: unknown[] }>('POST', '/api/staff/chat/r1', { message: 'Question test' });
+    assert.equal(failed.status, 502);
+    assert.equal(typeof failed.data.error, 'string');
+    assert.equal(failed.data.error.includes('ECONNREFUSED'), false);
+    assert.equal(Array.isArray(failed.data.messages), true);
+
+    // GET remains read-only after a failed POST (no ghost thread persisted)
+    const stillEmpty = await callJson<{ messages: unknown[] }>('GET', '/api/staff/chat/r1');
+    assert.equal(stillEmpty.status, 200);
+    assert.deepEqual(stillEmpty.data.messages, []);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
