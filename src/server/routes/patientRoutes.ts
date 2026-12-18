@@ -198,24 +198,37 @@ function handleCreateUpdate(store: VenusStore, req: AuthenticatedRequest, res: R
   res.status(201).json({ entry });
 }
 
+function findOwnedUpdateOrError(
+  store: VenusStore,
+  req: AuthenticatedRequest,
+  res: Response,
+  user: UserAccount,
+  actionWord: string
+) {
+  const ctx = findPatientOr404(store, req, res);
+  if (!ctx) return null;
+
+  const entry = ctx.patient.clinicalUpdates.find((u) => u.id === String(req.params.updateId ?? ''));
+  if (!entry) {
+    res.status(404).json({ error: 'Avis introuvable.' });
+    return null;
+  }
+  if (entry.author.trim().toLowerCase() !== user.name.trim().toLowerCase()) {
+    res.status(403).json({ error: `Seul l’auteur de cet avis peut le ${actionWord}.` });
+    return null;
+  }
+  return { ctx, entry };
+}
+
 function handleEditUpdate(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
   const body = asRecord(req.body);
   if (!body) {
     res.status(400).json({ error: 'Requête JSON invalide.' });
     return;
   }
-  const ctx = findPatientOr404(store, req, res);
-  if (!ctx) return;
-
-  const entry = ctx.patient.clinicalUpdates.find((u) => u.id === String(req.params.updateId ?? ''));
-  if (!entry) {
-    res.status(404).json({ error: 'Avis introuvable.' });
-    return;
-  }
-  if (entry.author.trim().toLowerCase() !== user.name.trim().toLowerCase()) {
-    res.status(403).json({ error: 'Seul l’auteur de cet avis peut le modifier.' });
-    return;
-  }
+  const owned = findOwnedUpdateOrError(store, req, res, user, 'modifier');
+  if (!owned) return;
+  const { ctx, entry } = owned;
 
   const attachments = body.attachments === undefined ? entry.attachments : sanitizeAttachmentsInput(body.attachments);
   if (!attachments) {
@@ -241,21 +254,11 @@ function handleEditUpdate(store: VenusStore, req: AuthenticatedRequest, res: Res
 }
 
 function handleDeleteUpdate(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
-  const ctx = findPatientOr404(store, req, res);
-  if (!ctx) return;
+  const owned = findOwnedUpdateOrError(store, req, res, user, 'supprimer');
+  if (!owned) return;
+  const { ctx, entry } = owned;
 
-  const updateId = String(req.params.updateId ?? '');
-  const entry = ctx.patient.clinicalUpdates.find((u) => u.id === updateId);
-  if (!entry) {
-    res.status(404).json({ error: 'Avis introuvable.' });
-    return;
-  }
-  if (entry.author.trim().toLowerCase() !== user.name.trim().toLowerCase()) {
-    res.status(403).json({ error: 'Seul l’auteur de cet avis peut le supprimer.' });
-    return;
-  }
-
-  ctx.patient.clinicalUpdates = ctx.patient.clinicalUpdates.filter((u) => u.id !== updateId);
+  ctx.patient.clinicalUpdates = ctx.patient.clinicalUpdates.filter((u) => u.id !== entry.id);
   ctx.patient.updateNote = ctx.patient.clinicalUpdates[0]?.note ?? '';
   store.save();
   res.json({ ok: true });

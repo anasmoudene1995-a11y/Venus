@@ -121,31 +121,43 @@ async function handleGetChat(store: VenusStore, req: AuthenticatedRequest, res: 
   }
 }
 
-async function handleSendChat(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): Promise<void> {
+function parseChatTurnRequest(
+  store: VenusStore,
+  req: AuthenticatedRequest,
+  res: Response,
+  user: UserAccount
+) {
   const body = asRecord(req.body);
   if (!body) {
     res.status(400).json({ error: 'Requête JSON invalide.' });
-    return;
+    return null;
   }
   const patientId = String(req.params.patientId ?? 'r1');
   if (!store.getSafeStaffConfig(user.id).configured) {
     res.status(403).json({ error: 'Veuillez d’abord configurer votre clé API.' });
-    return;
+    return null;
   }
   const ctx = resolveChatPatientContext(store, patientId, res);
-  if (ctx === undefined) return;
+  if (ctx === undefined) return null;
 
   const attachments = sanitizeAttachmentsInput(body.attachments);
   if (!attachments) {
     res.status(400).json({ error: 'Format de pièce jointe invalide.' });
-    return;
+    return null;
   }
   const rawMsg = String(body.message ?? '').trim();
   const text = rawMsg || (attachments.length > 0 ? 'Pièce(s) jointe(s) envoyée(s) pour analyse' : '');
   if (!text) {
     res.status(400).json({ error: 'Saisissez un message ou joignez un fichier.' });
-    return;
+    return null;
   }
+  return { patientId, ctx, attachments, text };
+}
+
+async function handleSendChat(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): Promise<void> {
+  const parsed = parseChatTurnRequest(store, req, res, user);
+  if (!parsed) return;
+  const { patientId, ctx, attachments, text } = parsed;
 
   const priorHistory = store.getUserStaffChats(user.id)[patientId] ?? [];
   try {

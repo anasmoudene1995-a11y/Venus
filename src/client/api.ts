@@ -41,15 +41,16 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
-async function parseJsonPayload<T>(response: Response): Promise<T & { error?: string; messages?: StaffChatMessage[] }> {
-  try {
-    return (await response.json()) as T & { error?: string; messages?: StaffChatMessage[] };
-  } catch {
-    if (response.ok) {
-      throw new ApiError('Réponse serveur invalide (JSON attendu).', response.status);
-    }
-    return {} as T & { error?: string; messages?: StaffChatMessage[] };
-  }
+function parseJsonPayload<T>(response: Response): Promise<T & { error?: string; messages?: StaffChatMessage[] }> {
+  return response
+    .json()
+    .then((data) => data as T & { error?: string; messages?: StaffChatMessage[] })
+    .catch(() => {
+      if (response.ok) {
+        throw new ApiError('Réponse serveur invalide (JSON attendu).', response.status);
+      }
+      return {} as T & { error?: string; messages?: StaffChatMessage[] };
+    });
 }
 
 async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {

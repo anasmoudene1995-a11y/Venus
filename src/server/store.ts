@@ -17,8 +17,9 @@ import type {
   UserAccount
 } from '../shared/types.js';
 import { decryptSecret, encryptSecret, ensureMasterKey, maskApiKey } from './crypto.js';
-import { SESSION_MAX_AGE_MS } from './http.js';
 import { createInitialDatabase, type VenusDatabase } from './seed.js';
+
+export const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1e3;
 
 export const FALLBACK_STAFF_SYSTEM_PROMPT = `# RÔLE
 Tu es un **Staff Médical Senior en Anesthésie-Réanimation et Médecine Intensive**.

@@ -9,22 +9,36 @@ function getCurrentQueueItem(): WhatsAppQueueItem | undefined {
   return data.queue.find((q) => q.id === selectedQueueId) ?? data.queue[0];
 }
 
+const WHATSAPP_NEW_TEXT_FIELDS = [
+  ['wa-new-last', 'newLastName'],
+  ['wa-new-first', 'newFirstName'],
+  ['wa-new-age', 'newAge'],
+  ['wa-new-srv', 'newServiceId'],
+  ['wa-new-bed', 'newBed'],
+  ['wa-new-dx', 'newDx']
+] as const;
+
+function readElementValue(id: string): string | undefined {
+  const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
+  return el ? el.value : undefined;
+}
+
+function syncDraftNewPatientFields(item: WhatsAppQueueItem): void {
+  for (const [id, key] of WHATSAPP_NEW_TEXT_FIELDS) {
+    const val = readElementValue(id);
+    if (val !== undefined) item[key] = val;
+  }
+  const sex = readElementValue('wa-new-sex');
+  if (sex === 'H' || sex === 'F') item.newSex = sex;
+}
+
 function syncDraftWhatsAppInputs(item: WhatsAppQueueItem | undefined): void {
   if (!item || typeof document === 'undefined') return;
   item.values.forEach((v, idx) => {
     const inp = document.querySelector<HTMLInputElement>(`input[data-wa-val-idx="${idx}"]`);
     if (inp) v.value = inp.value;
   });
-  if (!item.createNewMode) return;
-  const readId = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)?.value;
-  item.newLastName = readId('wa-new-last') ?? item.newLastName;
-  item.newFirstName = readId('wa-new-first') ?? item.newFirstName;
-  const sex = readId('wa-new-sex');
-  if (sex === 'H' || sex === 'F') item.newSex = sex;
-  item.newAge = readId('wa-new-age') ?? item.newAge;
-  item.newServiceId = readId('wa-new-srv') ?? item.newServiceId;
-  item.newBed = readId('wa-new-bed') ?? item.newBed;
-  item.newDx = readId('wa-new-dx') ?? item.newDx;
+  if (item.createNewMode) syncDraftNewPatientFields(item);
 }
 
 export const whatsappActions: Record<string, ActionHandler> = {

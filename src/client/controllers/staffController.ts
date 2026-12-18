@@ -28,11 +28,32 @@ export async function openStaffView(patientId?: string): Promise<void> {
   }
 }
 
+function resolveStaffPromptText(input: HTMLInputElement | null, customPrompt?: string): string {
+  const source = customPrompt === undefined ? (input?.value ?? '') : customPrompt;
+  return source.trim();
+}
+
+function handleStaffSendFailure(
+  pid: string,
+  input: HTMLInputElement | null,
+  raw: string,
+  customPrompt: string | undefined,
+  err: unknown
+): void {
+  if (err instanceof ApiError && err.messages) {
+    clientState.staff.chats[pid] = err.messages;
+  }
+  if (input && customPrompt === undefined) {
+    input.value = raw;
+  }
+  showToast(err instanceof Error ? err.message : 'Erreur IA.');
+}
+
 export async function sendStaffMessage(customPrompt?: string): Promise<void> {
   const { staff } = clientState;
   const pid = staff.patientId || 'r1';
   const input = document.getElementById('staff-chat-input') as HTMLInputElement | null;
-  const raw = (customPrompt !== undefined ? customPrompt : input?.value ?? '').trim();
+  const raw = resolveStaffPromptText(input, customPrompt);
   const attachments = [...staff.draftAttachments];
   if (!raw && attachments.length === 0) return;
 
@@ -45,11 +66,7 @@ export async function sendStaffMessage(customPrompt?: string): Promise<void> {
     staff.chats[pid] = res.messages;
     staff.draftAttachments = [];
   } catch (err) {
-    if (err instanceof ApiError && err.messages) {
-      staff.chats[pid] = err.messages;
-    }
-    if (input && customPrompt === undefined) input.value = raw;
-    showToast(err instanceof Error ? err.message : 'Erreur IA.');
+    handleStaffSendFailure(pid, input, raw, customPrompt, err);
   } finally {
     staff.busy = false;
     renderApp();

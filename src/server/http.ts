@@ -1,10 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
 import { sanitizeHtmlFallback } from '../shared/html.js';
 import type { AttachmentItem, UserAccount } from '../shared/types.js';
-import type { VenusStore } from './store.js';
+import { SESSION_MAX_AGE_MS, type VenusStore } from './store.js';
 
 export const SESSION_COOKIE_NAME = 'venus_sid';
-export const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1e3;
+export { SESSION_MAX_AGE_MS };
 
 export interface AuthenticatedRequest extends Request {
   venusUser?: UserAccount;

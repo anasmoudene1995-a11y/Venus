@@ -14,6 +14,12 @@ import {
   setSessionCookie,
   type AuthenticatedRequest
 } from '../src/server/http';
+import {
+  escapeHtml,
+  formatStaffJournalHtml,
+  formatStaffRichMessage,
+  sanitizeHtmlFallback
+} from '../src/shared/html';
 import { VenusStore } from '../src/server/store';
 
 function createMockRes() {
@@ -94,4 +100,16 @@ test('requireAuth, cookies helpers, and getAuthenticatedUser enforce authenticat
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('shared html helpers escape markup, format bold/breaks, and strip dangerous URIs', () => {
+  assert.equal(escapeHtml('<div title="a&b">'), '&lt;div title=&quot;a&amp;b&quot;&gt;');
+  assert.equal(formatStaffRichMessage('**Urgent** <tag>'), '<strong class="font-bold">Urgent</strong> &lt;tag&gt;');
+  assert.equal(formatStaffJournalHtml('**Line1**\nLine2'), '<strong class="font-bold">Line1</strong><br>Line2');
+  const unsafe = '<a href="javascript:alert(1)" onclick="x()">Link</a><object data="x"></object><embed src="y">';
+  const clean = sanitizeHtmlFallback(unsafe);
+  assert.equal(clean.includes('javascript:'), false);
+  assert.equal(clean.includes('onclick='), false);
+  assert.equal(clean.includes('<object'), false);
+  assert.equal(clean.includes('<embed'), false);
 });
