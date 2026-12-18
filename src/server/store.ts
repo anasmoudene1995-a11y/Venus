@@ -365,6 +365,9 @@ export class VenusStore {
   public getUserStaffConfig(userId: string): { config: StaffAiConfig; systemPrompt: string } {
     const rawCfg = this.db.staffAiByUser[userId] ?? defaultStaffAiConfig();
     const decryptedKey = rawCfg.apiKey ? decryptSecret(rawCfg.apiKey, this.masterKey) : '';
+    if (rawCfg.apiKey && !decryptedKey) {
+      console.warn('VENUS: configuration Staff Médical à ressaisir (donnée chiffrée illisible).');
+    }
     const prompt = this.db.staffPromptsByUser[userId] ?? this.defaultPrompt;
     return {
       config: { ...rawCfg, apiKey: decryptedKey },

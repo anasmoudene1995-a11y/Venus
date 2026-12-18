@@ -77,7 +77,6 @@ export function decryptSecret(payload: string, masterKey: Buffer): string {
     ]);
     return decrypted.toString('utf8');
   } catch {
-    console.warn('VENUS: impossible de déchiffrer un secret enregistré (clé maître modifiée ou donnée corrompue).');
     return '';
   }
 }
