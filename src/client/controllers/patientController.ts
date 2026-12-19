@@ -68,6 +68,13 @@ export const patientActions: Record<string, ActionHandler> = {
     clientState.nav.view = 'archives';
     renderApp();
   },
+  'delete-archive': async (target) => {
+    const archiveId = target.dataset.archiveId;
+    if (!archiveId) return;
+    await api.deleteArchive(archiveId);
+    await refreshWorkspace();
+    showToast('Dossier supprimé des archives.');
+  },
   'select-patient': (target) => {
     clientState.nav.view = 'patient';
     clientState.nav.selectedServiceId = target.dataset.serviceId ?? 'reanimation';
@@ -83,16 +90,19 @@ export const patientActions: Record<string, ActionHandler> = {
   },
   'open-modal': (target) => {
     clientState.nav.newPatientDefaultServiceId = null;
+    clientState.nav.newPatientPrefill = null;
     clientState.ui.modal = parseModalKind(target.dataset.modal);
     renderModalRoot();
   },
   'open-new-patient-service': (target) => {
     clientState.nav.newPatientDefaultServiceId = target.dataset.serviceId ?? null;
+    clientState.nav.newPatientPrefill = null;
     clientState.ui.modal = 'new_patient';
     renderModalRoot();
   },
   'close-modal': () => {
     clientState.ui.modal = null;
+    clientState.nav.newPatientPrefill = null;
     renderModalRoot();
   },
   'open-alert': (target) => {
@@ -310,6 +320,7 @@ export async function handleJournalComposerSubmit(): Promise<void> {
 }
 
 export async function handleNewPatientSubmit(): Promise<void> {
+  const sourceMsgId = clientState.nav.newPatientPrefill?.sourceMsgId;
   const res = await api.createPatient({
     lastName: readFieldValue('np-last'),
     firstName: readFieldValue('np-first'),
@@ -318,15 +329,23 @@ export async function handleNewPatientSubmit(): Promise<void> {
     status: parsePatientStatus(readFieldValue('np-status')),
     serviceId: readFieldValue('np-service'),
     bed: readFieldValue('np-room'),
-    dx: readFieldValue('np-dx')
+    dx: readFieldValue('np-dx'),
+    ...(sourceMsgId ? { whatsappMsgId: sourceMsgId } : {})
   });
   clientState.ui.modal = null;
+  clientState.nav.newPatientPrefill = null;
   await refreshWorkspace();
   clientState.nav.view = 'patient';
   clientState.nav.selectedServiceId = res.serviceId;
   clientState.nav.selectedPatientId = res.patient.id;
-  clientState.nav.activeTab = 'updates';
-  showToast(`Dossier créé : ${res.patient.name}`);
+  clientState.nav.activeTab = res.patient.labs.length > 0 ? 'labs' : 'updates';
+  if (sourceMsgId && res.patient.labs.length > 0) {
+    showToast(`Dossier créé : ${res.patient.name} · bilan biologique importé automatiquement !`);
+  } else if (sourceMsgId) {
+    showToast(`Dossier créé : ${res.patient.name} (bilan PDF scanné/illisible sans clé OCR IA dans Staff Médical).`);
+  } else {
+    showToast(`Dossier créé : ${res.patient.name}`);
+  }
 }
 
 export async function handleNewAlertSubmit(): Promise<void> {

@@ -35,3 +35,9 @@ test('getValueFlag and formatLabValue apply French decimal formatting and thresh
   assert.equal(formatLabValue('plq', 196), '196');
   assert.equal(formatLabValue('ph', 7.39), '7,39');
 });
+
+test('parseLabReportText ignores substrings inside patient names or filenames', () => {
+  assert.deepEqual(parseLabReportText('[Document joint : OULKAID Yamna 3.pdf]'), []);
+  assert.deepEqual(parseLabReportText('[Document joint : OULKAID Yamna2.pdf]'), []);
+  assert.deepEqual(parseLabReportText('[Document joint : FARSAOUI_2612182030.pdf]'), []);
+});

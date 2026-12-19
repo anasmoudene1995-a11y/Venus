@@ -128,12 +128,17 @@ export function renderArchivesView(): string {
             ? '<div class="p-8 text-center text-xs" style="color: var(--ink-muted);">Aucun séjour clôturé pour le moment. Ouvrez une fiche malade puis cliquez sur « Sortie » pour tester l’archivage.</div>'
             : archived.map((a) => `
                 <div class="px-5 py-4 space-y-1">
-                  <div class="flex items-center justify-between gap-2 text-xs">
-                    <div class="flex items-center gap-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="flex items-center gap-2 min-w-0">
                       <span class="rounded-md px-2 py-0.5 font-semibold" style="background-color: var(--card-subtle);">${escapeHtml(a.serviceName)} · ${escapeHtml(a.patient.bed)}</span>
-                      <span class="font-bold text-sm">${escapeHtml(a.patient.name)}</span>
+                      <span class="font-bold text-sm truncate">${escapeHtml(a.patient.name)}</span>
                     </div>
-                    <span class="rounded-full px-2.5 py-0.5 font-semibold bg-stone-200 text-stone-700">${escapeHtml(a.reason)}</span>
+                    <div class="flex items-center gap-2">
+                      <span class="rounded-full px-2.5 py-0.5 font-semibold bg-stone-200 text-stone-700">${escapeHtml(a.reason)}</span>
+                      <button type="button" data-action="delete-archive" data-archive-id="${escapeHtml(a.id)}" class="rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer text-red-700 hover:bg-red-50" style="border-color: var(--card-border);">
+                        Supprimer
+                      </button>
+                    </div>
                   </div>
                   <div class="text-xs" style="color: var(--ink-muted);">${escapeHtml(a.patient.dx)}</div>
                 </div>

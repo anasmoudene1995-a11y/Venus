@@ -169,11 +169,40 @@ export interface WhatsAppQueueItem {
   values: WhatsAppParsedValue[];
 }
 
+export type WhatsAppBridgeStatus = 'disconnected' | 'connecting' | 'qr' | 'connected' | 'error';
+
+export interface WhatsAppHistoryMessage {
+  id: string;
+  jid: string;
+  chatName: string;
+  sender: string;
+  fromMe: boolean;
+  timestamp: number;
+  timeLabel: string;
+  text: string;
+  fileType: 'Texte' | 'PDF' | 'Image';
+  filename: string;
+  hasLabValues: boolean;
+}
+
+export interface WhatsAppHistoryResponse {
+  messages: WhatsAppHistoryMessage[];
+  total: number;
+  syncing: boolean;
+}
+
 export interface WhatsAppState {
   connected: boolean;
   waStep: WhatsAppStep;
   discussions: WhatsAppDiscussion[];
   queue: WhatsAppQueueItem[];
+  bridgeStatus?: WhatsAppBridgeStatus;
+  qrDataUrl?: string | null;
+  bridgeError?: string | null;
+  connectedPhone?: string | null;
+  connectedName?: string | null;
+  historyCount?: number;
+  historySyncing?: boolean;
 }
 
 export interface StaffAiConfig {
@@ -274,6 +303,7 @@ export interface CreatePatientPayload {
   serviceId: string;
   bed: string;
   dx: string;
+  whatsappMsgId?: string;
 }
 
 export interface PatientMutationResponse {

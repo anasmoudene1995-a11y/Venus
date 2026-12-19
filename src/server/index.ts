@@ -9,16 +9,23 @@ export function startServer(
 ) {
   const dirname = path.dirname(fileURLToPath(import.meta.url));
   const rootDir = path.resolve(dirname, '..', '..');
-  const { app } = createApp({
+  const { app, whatsappBridge } = createApp({
     dataDir: dataDir ?? path.join(rootDir, 'data'),
     publicDir: path.join(rootDir, 'public'),
     assetsDir: path.join(rootDir, 'assets'),
-    promptPath: path.join(rootDir, 'prompts', 'staff-medical-system-prompt.md')
+    promptPath: path.join(rootDir, 'prompts', 'staff-medical-system-prompt.md'),
+    enableWhatsAppBridge: !dataDir
   });
 
-  return app.listen(port, host, () => {
+  whatsappBridge?.startIfPaired();
+
+  const server = app.listen(port, host, () => {
     console.log(`VENUS server listening on http://${host}:${port}`);
   });
+  server.on('close', () => {
+    whatsappBridge?.dispose();
+  });
+  return server;
 }
 
 const isEntrypoint = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

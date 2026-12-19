@@ -54,6 +54,7 @@ function renderNewPatientModal(): string {
   const services = clientState.workspace.services;
   const defaultSrv = services.find((s) => s.id === clientState.nav.newPatientDefaultServiceId) ?? services[0];
   if (!defaultSrv) return '';
+  const prefill = clientState.nav.newPatientPrefill;
 
   return renderFormModal({
     formId: 'modal-new-patient-form',
@@ -62,14 +63,14 @@ function renderNewPatientModal(): string {
     submitLabel: 'Créer le malade',
     bodyHtml: `
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-        <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Nom *</label><input id="np-last" type="text" required class="w-full rounded-lg border px-2.5 py-2 uppercase" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
-        <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Prénom *</label><input id="np-first" type="text" required class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
+        <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Nom *</label><input id="np-last" type="text" required value="${escapeHtml(prefill?.lastName ?? '')}" class="w-full rounded-lg border px-2.5 py-2 uppercase" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
+        <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Prénom *</label><input id="np-first" type="text" required value="${escapeHtml(prefill?.firstName ?? '')}" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
         <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Sexe</label><select id="np-sex" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);"><option value="H">Homme</option><option value="F">Femme</option></select></div>
         <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Âge</label><input id="np-age" type="number" value="50" class="w-full rounded-lg border px-2.5 py-2 tabular-nums" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
         <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Statut</label><select id="np-status" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);"><option value="stable">Stable</option><option value="vigilance">Vigilance</option><option value="critique">Critique</option></select></div>
         <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Service *</label><select id="np-service" data-room-target="np-room" class="room-srv-select w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);">${services.map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === defaultSrv.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}</select></div>
         <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Salle / Box / Chambre *</label><select id="np-room" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);">${defaultSrv.rooms.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('')}</select></div>
-        <div class="col-span-2 sm:col-span-4"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Diagnostic</label><input id="np-dx" type="text" placeholder="Ex. : Choc septique à point de départ pulmonaire" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
+        <div class="col-span-2 sm:col-span-4"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Diagnostic</label><input id="np-dx" type="text" value="${escapeHtml(prefill?.dx ?? '')}" placeholder="Ex. : Choc septique à point de départ pulmonaire" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
       </div>
     `
   });

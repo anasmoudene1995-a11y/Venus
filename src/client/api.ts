@@ -23,6 +23,8 @@ import type {
   StaffConfigResponse,
   StaffJournalCopyResponse,
   ValidateWhatsAppPayload,
+  WhatsAppHistoryResponse,
+  WhatsAppQueueItem,
   WhatsAppRejectResponse,
   WhatsAppSimulateResponse,
   WhatsAppState,
@@ -115,6 +117,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ reason, note })
     }),
+  deleteArchive: (archiveId: string) =>
+    requestJson<OkResponse>('/api/archives/' + encodeURIComponent(archiveId), { method: 'DELETE' }),
 
   createClinicalUpdate: (patientId: string, payload: ClinicalUpdatePayload) =>
     requestJson<ClinicalUpdateResponse>('/api/patients/' + encodeURIComponent(patientId) + '/updates', {
@@ -149,6 +153,17 @@ export const api = {
   restoreAlerts: () =>
     requestJson<OkResponse>('/api/alerts/restore', { method: 'POST', body: '{}' }),
 
+  getWhatsAppState: () => requestJson<WhatsAppState>('/api/whatsapp'),
+  connectWhatsApp: () => requestJson<WhatsAppState>('/api/whatsapp/connect', { method: 'POST', body: '{}' }),
+  refreshWhatsAppChats: () => requestJson<WhatsAppState>('/api/whatsapp/refresh-chats', { method: 'POST', body: '{}' }),
+  syncWhatsAppHistory: () => requestJson<WhatsAppState>('/api/whatsapp/sync-history', { method: 'POST', body: '{}' }),
+  getWhatsAppHistory: (jid?: string) =>
+    requestJson<WhatsAppHistoryResponse>('/api/whatsapp/history' + (jid ? '?jid=' + encodeURIComponent(jid) : '')),
+  extractWhatsAppMessage: (msgId: string) =>
+    requestJson<{ item: WhatsAppQueueItem; method: string; valueCount: number; whatsapp: WhatsAppState }>(
+      '/api/whatsapp/history/' + encodeURIComponent(msgId) + '/extract',
+      { method: 'POST', body: '{}' }
+    ),
   pairWhatsApp: () => requestJson<WhatsAppState>('/api/whatsapp/pair', { method: 'POST', body: '{}' }),
   saveWhatsAppDiscussions: (selectedIds: string[]) =>
     requestJson<WhatsAppState>('/api/whatsapp/discussions', {

@@ -7,12 +7,14 @@ import { createWhatsAppRouter } from './routes/whatsappRoutes.js';
 import type { ApiErrorResponse } from '../shared/types.js';
 import { ApiError, sendInternalError } from './http.js';
 import { VenusStore } from './store.js';
+import { WhatsAppBridge } from './whatsappBridge.js';
 
 export interface CreateAppOptions {
   dataDir: string;
   publicDir: string;
   assetsDir: string;
   promptPath?: string;
+  enableWhatsAppBridge?: boolean;
 }
 
 function apiErrorMiddleware(err: unknown, req: Request, res: Response, next: NextFunction): void {
@@ -32,8 +34,9 @@ function apiErrorMiddleware(err: unknown, req: Request, res: Response, next: Nex
   sendInternalError(res, err, 'api');
 }
 
-export function createApp(options: CreateAppOptions): { app: Express; store: VenusStore } {
+export function createApp(options: CreateAppOptions): { app: Express; store: VenusStore; whatsappBridge?: WhatsAppBridge } {
   const store = new VenusStore(options.dataDir, options.promptPath);
+  const whatsappBridge = options.enableWhatsAppBridge ? new WhatsAppBridge(store, options.dataDir) : undefined;
   const app = express();
 
   app.disable('x-powered-by');
@@ -46,8 +49,8 @@ export function createApp(options: CreateAppOptions): { app: Express; store: Ven
   app.use(express.json({ limit: '15mb' }));
 
   app.use('/api/auth', createAuthRouter(store));
-  app.use('/api', createPatientRouter(store));
-  app.use('/api/whatsapp', createWhatsAppRouter(store));
+  app.use('/api', createPatientRouter(store, whatsappBridge));
+  app.use('/api/whatsapp', createWhatsAppRouter(store, whatsappBridge));
   app.use('/api/staff', createStaffRouter(store));
   app.use(apiErrorMiddleware);
 
@@ -58,5 +61,5 @@ export function createApp(options: CreateAppOptions): { app: Express; store: Ven
     res.sendFile(path.join(options.publicDir, 'index.html'));
   });
 
-  return { app, store };
+  return { app, store, whatsappBridge };
 }

@@ -46,21 +46,42 @@ function renderStepBar(wa: WhatsAppState): string {
   `;
 }
 
-function renderQrStep(stepBar: string): string {
+function renderQrStep(stepBar: string, wa: WhatsAppState): string {
+  const status = wa.bridgeStatus ?? 'disconnected';
+  const qrBox = wa.qrDataUrl
+    ? `<img src="${escapeHtml(wa.qrDataUrl)}" alt="QR code WhatsApp" class="w-56 h-56 mx-auto bg-white p-2 rounded-xl border shadow-sm" style="border-color: var(--card-border);" />`
+    : buildFakeQrSvg();
+
+  const statusNote = status === 'connecting'
+    ? '<div class="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold bg-amber-500/15 text-amber-900">Connexion à WhatsApp en cours… génération du QR code réel</div>'
+    : status === 'qr'
+      ? '<div class="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold bg-emerald-600/15 text-emerald-900">QR code réel prêt — scannez-le avec votre téléphone</div>'
+      : status === 'error'
+        ? `<div class="rounded-xl border px-3 py-2 text-xs font-medium text-red-800" style="background-color: #FEF2F2; border-color: #FECACA;">${escapeHtml(wa.bridgeError || 'Erreur de connexion WhatsApp.')}</div>`
+        : '<div class="text-[11px] font-medium" style="color: var(--ink-muted);">Cliquez ci-dessous pour générer votre QR code WhatsApp réel (connexion permanente).</div>';
+
   return `
     <div class="space-y-4">
       ${stepBar}
-      <div class="rounded-2xl border p-6 md:p-8 max-w-xl mx-auto text-center space-y-5" style="background-color: var(--card-bg); border-color: var(--card-border);">
+      <div class="rounded-2xl border p-6 md:p-8 max-w-xl mx-auto text-center space-y-4" style="background-color: var(--card-bg); border-color: var(--card-border);">
         <div class="space-y-1.5">
           <h2 class="text-lg font-bold">Connecter votre WhatsApp personnel</h2>
           <p class="text-xs" style="color: var(--ink-muted);">
             Ouvrez WhatsApp sur votre téléphone → <strong>Appareils connectés</strong> → <strong>Connecter un appareil</strong> puis scannez ce QR code.
           </p>
         </div>
-        ${buildFakeQrSvg()}
-        <button type="button" data-action="wa-pair" class="rounded-xl px-5 py-2.5 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FBF8F2;">
-          Simuler le scan du QR code →
-        </button>
+        ${statusNote}
+        <div class="${status === 'disconnected' && !wa.qrDataUrl ? 'opacity-35' : ''}">
+          ${qrBox}
+        </div>
+        <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+          <button type="button" data-action="wa-connect" class="rounded-xl px-5 py-2.5 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FBF8F2;">
+            ${status === 'qr' ? 'Actualiser le QR code réel' : status === 'connecting' ? 'Vérifier la connexion…' : 'Générer le QR code réel →'}
+          </button>
+          <button type="button" data-action="wa-pair" class="rounded-xl border px-4 py-2 text-xs font-medium cursor-pointer hover:opacity-85" style="background-color: var(--canvas-bg); border-color: var(--card-border); color: var(--ink-muted);">
+            Mode démo (simuler le scan)
+          </button>
+        </div>
         <p class="text-[11px]" style="color: var(--ink-muted);">
           Connexion unique : une fois appairé, votre WhatsApp reste connecté automatiquement à chaque ouverture de VENUS.
         </p>
@@ -71,7 +92,7 @@ function renderQrStep(stepBar: string): string {
 
 function renderSelectChatsStep(stepBar: string, wa: WhatsAppState): string {
   const selectedCount = wa.discussions.filter((d) => d.checked).length;
-  const greeting = escapeHtml(clientState.auth.currentUser?.shortGreeting || 'Dr ANAS');
+  const connectedLabel = escapeHtml(wa.connectedName || wa.connectedPhone || clientState.auth.currentUser?.shortGreeting || 'Dr ANAS');
 
   return `
     <div class="space-y-4">
@@ -80,16 +101,19 @@ function renderSelectChatsStep(stepBar: string, wa: WhatsAppState): string {
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
             <span class="inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold bg-emerald-600/15 text-emerald-900 mb-2">
-              WhatsApp connecté (${greeting})
+              WhatsApp connecté (${connectedLabel})
             </span>
             <h2 class="text-lg font-bold">Choisir les discussions fournisseurs de bilans</h2>
             <p class="text-xs mt-1" style="color: var(--ink-muted);">
               Cochez uniquement les discussions et groupes autorisés à transmettre des bilans vers VENUS (discussion dédiée « VENUS » recommandée).
             </p>
           </div>
-          <button type="button" data-action="wa-disconnect" class="rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer text-red-700 hover:bg-red-50" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
-            Déconnecter WhatsApp
-          </button>
+          <div class="flex flex-wrap items-center gap-2">
+            ${wa.bridgeStatus === 'connected' ? `<button type="button" data-action="wa-refresh-chats" class="rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer hover:opacity-85" style="background-color: var(--canvas-bg); border-color: var(--card-border);">Actualiser mes groupes</button>` : ''}
+            <button type="button" data-action="wa-disconnect" class="rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer text-red-700 hover:bg-red-50" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+              Déconnecter WhatsApp
+            </button>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -202,11 +226,87 @@ function renderQueueDetail(item: WhatsAppQueueItem): string {
   `;
 }
 
+function renderGroupHistoryPanel(): string {
+  const history = clientState.whatsapp.history;
+  const wa = clientState.whatsapp.data;
+  const rawQuery = clientState.whatsapp.historySearchQuery;
+  const q = rawQuery.trim().toLowerCase();
+  const filtered = (q
+    ? history.filter((m) =>
+        `${m.sender} ${m.chatName} ${m.filename} ${m.text} ${m.timeLabel}`.toLowerCase().includes(q)
+      )
+    : history
+  ).slice().sort((a, b) => b.timestamp - a.timestamp);
+  const totalCount = Math.max(wa.historyCount ?? 0, history.length);
+
+  return `
+    <section class="rounded-2xl border overflow-hidden" style="background-color: var(--card-bg); border-color: var(--card-border);">
+      <div class="px-4 py-3 border-b space-y-2.5" style="border-color: var(--card-border); background-color: var(--card-subtle);">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-xs font-bold uppercase tracking-wider" style="color: var(--ink);">
+              Discussion complète du groupe sélectionné (${q ? `${filtered.length} / ` : ''}${totalCount} message${totalCount > 1 ? 's' : ''})
+            </h3>
+            <p class="text-[11px]" style="color: var(--ink-muted);">
+              Cliquez sur un PDF ou une image pour l’ouvrir ou créer directement un nouveau dossier malade.
+            </p>
+          </div>
+          <button type="button" data-action="wa-sync-history" class="rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer hover:opacity-85" style="background-color: var(--card-bg); border-color: var(--card-border);">
+            ${wa.historySyncing ? 'Synchronisation…' : 'Synchroniser tout l’historique'}
+          </button>
+        </div>
+        <div class="flex items-center gap-2">
+          <div class="relative flex-1">
+            <svg class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style="color: var(--ink-muted);" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="wa-history-search" type="search" value="${escapeHtml(rawQuery)}" placeholder="Rechercher un patient dans cette discussion…" class="w-full rounded-xl border pl-8 pr-3 py-1.5 text-xs outline-none" style="background-color: var(--card-bg); border-color: var(--card-border); color: var(--ink);" />
+          </div>
+        </div>
+      </div>
+      ${
+        filtered.length === 0
+          ? `<div class="p-6 text-center text-xs" style="color: var(--ink-muted);">${q ? `Aucun message trouvé pour « ${escapeHtml(rawQuery)} ».` : 'Aucun message synchronisé pour l’instant. Cliquez sur « Synchroniser tout l’historique » après la connexion de votre téléphone.'}</div>`
+          : `<div class="max-h-[460px] overflow-y-auto p-4 space-y-2.5" style="background-color: var(--canvas-bg);">
+              ${filtered.map((m) => {
+                const isMedia = m.fileType === 'PDF' || m.fileType === 'Image';
+                const mediaHref = `/api/whatsapp/media/${encodeURIComponent(m.id)}`;
+                return `
+                <div class="flex ${m.fromMe ? 'justify-end' : 'justify-start'}">
+                  <div class="max-w-[85%] rounded-xl border px-3.5 py-2.5 text-xs space-y-1.5" style="background-color: ${m.fromMe ? '#3C5C37' : 'var(--card-bg)'}; border-color: ${m.fromMe ? '#3C5C37' : 'var(--card-border)'}; color: ${m.fromMe ? '#F4EFE6' : 'var(--ink)'};">
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] opacity-80">
+                      <span class="font-bold">${escapeHtml(m.sender)} · ${escapeHtml(m.chatName)}</span>
+                      <span class="tabular-nums">${escapeHtml(m.timeLabel)}</span>
+                    </div>
+                    ${isMedia
+                      ? `<div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <a href="${mediaHref}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold underline cursor-pointer" style="background-color: ${m.fromMe ? 'rgba(255,255,255,0.2)' : 'var(--card-subtle)'}; color: inherit;">
+                            ${escapeHtml(m.fileType)}${m.filename ? ` · ${escapeHtml(m.filename)}` : ''} ↗
+                          </a>
+                          <button type="button" data-action="wa-extract-msg" data-msg-id="${escapeHtml(m.id)}" class="rounded-lg px-2 py-1 text-[11px] font-bold cursor-pointer border" style="background-color: ${m.fromMe ? '#FDE047' : '#FEF3C7'}; color: #1C1A17; border-color: #D97706;">
+                            ⚡ Extraire bilan
+                          </button>
+                          <button type="button" data-action="wa-create-patient-from-msg" data-msg-id="${escapeHtml(m.id)}" class="rounded-lg px-2 py-1 text-[11px] font-bold cursor-pointer border" style="background-color: ${m.fromMe ? '#F4EFE6' : '#3C5C37'}; color: ${m.fromMe ? '#1C1A17' : '#F4EFE6'}; border-color: transparent;">
+                            ＋ Créer dossier
+                          </button>
+                          ${m.hasLabValues ? `<span class="rounded px-1.5 py-0.5 text-[10px] font-bold bg-amber-500/25 text-amber-950">Bilan détecté</span>` : ''}
+                        </div>`
+                      : m.hasLabValues
+                        ? `<div class="pt-0.5"><span class="rounded px-1.5 py-0.5 text-[10px] font-bold bg-amber-500/25 text-amber-950">Bilan détecté</span></div>`
+                        : ''}
+                    <div class="whitespace-pre-line leading-relaxed">${escapeHtml(m.text)}</div>
+                  </div>
+                </div>`;
+              }).join('')}
+            </div>`
+      }
+    </section>
+  `;
+}
+
 export function renderWhatsAppView(): string {
   const wa = clientState.whatsapp.data;
   const stepBar = renderStepBar(wa);
 
-  if (wa.waStep === 'qr') return renderQrStep(stepBar);
+  if (wa.waStep === 'qr') return renderQrStep(stepBar, wa);
   if (wa.waStep === 'select_chats') return renderSelectChatsStep(stepBar, wa);
 
   const item = getDisplayQueueItem();
@@ -226,13 +326,13 @@ export function renderWhatsAppView(): string {
         <button type="button" data-action="wa-reopen-chats" class="rounded-xl border px-3 py-1.5 font-semibold cursor-pointer" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
           Changer les discussions
         </button>
+        <button type="button" data-action="wa-sync-history" class="rounded-xl border px-3 py-1.5 font-semibold cursor-pointer" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+          Synchroniser l’historique
+        </button>
         <button type="button" data-action="wa-disconnect" class="rounded-xl border px-3 py-1.5 font-medium cursor-pointer text-red-700 hover:bg-red-50" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
           Déconnecter WhatsApp
         </button>
       </div>
-      <button type="button" data-action="wa-simulate" class="rounded-xl border px-3 py-1.5 font-semibold cursor-pointer" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
-        + Simuler réception d’un bilan
-      </button>
     </div>
   `;
 
@@ -240,13 +340,11 @@ export function renderWhatsAppView(): string {
     return `
       <div class="space-y-4">
         ${topControls}
-        <div class="rounded-2xl border border-dashed p-10 text-center space-y-3" style="background-color: var(--card-bg); border-color: var(--card-border);">
+        <div class="rounded-2xl border border-dashed p-10 text-center space-y-2" style="background-color: var(--card-bg); border-color: var(--card-border);">
           <div class="text-base font-bold">Tous les bilans WhatsApp ont été traités</div>
           <p class="text-xs" style="color: var(--ink-muted);">Les prochains PDF et photos reçus dans la discussion dédiée apparaîtront automatiquement ici.</p>
-          <button type="button" data-action="wa-simulate" class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer" style="background-color: var(--accent); color: #FBF8F2;">
-            + Simuler un nouvel envoi WhatsApp
-          </button>
         </div>
+        ${renderGroupHistoryPanel()}
       </div>
     `;
   }
@@ -273,6 +371,7 @@ export function renderWhatsAppView(): string {
         </section>
         ${renderQueueDetail(item)}
       </div>
+      ${renderGroupHistoryPanel()}
     </div>
   `;
 }

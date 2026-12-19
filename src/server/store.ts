@@ -461,6 +461,14 @@ export class VenusStore {
     return cloneJson(this.db.archivedPatients);
   }
 
+  public deleteArchivedPatient(archiveId: string): boolean {
+    const before = this.db.archivedPatients.length;
+    this.db.archivedPatients = this.db.archivedPatients.filter((a) => a.id !== archiveId);
+    if (this.db.archivedPatients.length === before) return false;
+    this.save();
+    return true;
+  }
+
   /** Immutable snapshot for GET handlers. */
   public getWhatsAppState(): WhatsAppState {
     return cloneJson(this.db.whatsapp);

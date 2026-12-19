@@ -27,6 +27,7 @@ import {
 } from '../http.js';
 import { buildNewPatientRecord, resolvePatientStatus } from '../domain.js';
 import type { VenusStore } from '../store.js';
+import type { WhatsAppBridge } from '../whatsappBridge.js';
 
 function findPatientOr404(store: VenusStore, req: AuthenticatedRequest, res: Response) {
   const ctx = store.findPatientContext(String(req.params.id ?? ''));
@@ -41,11 +42,17 @@ function handleGetWorkspace(store: VenusStore, res: Response, user: UserAccount)
   res.json(store.buildWorkspaceSnapshot(user) satisfies WorkspaceSnapshot);
 }
 
-function handleCreatePatient(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
+async function handleCreatePatient(
+  store: VenusStore,
+  req: AuthenticatedRequest,
+  res: Response,
+  user: UserAccount,
+  bridge?: WhatsAppBridge
+): Promise<void> {
   const body = readBodyRecordOr400(req, res);
   if (!body) return;
   if (!normalizeText(body.lastName) || !normalizeText(body.firstName)) {
-    res.status(400).json({ error: 'Le nom et le prÃ©nom du malade sont obligatoires.' });
+    res.status(400).json({ error: 'Le nom et le prénom du malade sont obligatoires.' });
     return;
   }
 
@@ -65,7 +72,14 @@ function handleCreatePatient(store: VenusStore, req: AuthenticatedRequest, res: 
     dx: normalizeText(body.dx, 'Observation clinique en cours')
   }, service, user.name);
   store.admitPatient(service, patient);
-  res.status(201).json({ serviceId: service.id, patient } satisfies PatientMutationResponse);
+
+  const whatsappMsgId = normalizeText(body.whatsappMsgId);
+  if (whatsappMsgId && bridge) {
+    await bridge.extractHistoryMessageToPatient(whatsappMsgId, patient.id, user.id).catch(() => {});
+  }
+
+  const fresh = store.findPatientContext(patient.id)?.patient ?? patient;
+  res.status(201).json({ serviceId: service.id, patient: fresh } satisfies PatientMutationResponse);
 }
 
 function handleSetStatus(store: VenusStore, req: AuthenticatedRequest, res: Response): void {
@@ -109,7 +123,7 @@ function handleDischargePatient(store: VenusStore, req: AuthenticatedRequest, re
   const ctx = findPatientOr404(store, req, res);
   if (!ctx) return;
 
-  const reason = normalizeText(body.reason, 'Retour Ã  domicile');
+  const reason = normalizeText(body.reason, 'Retour à domicile');
   const note = normalizeText(body.note);
   const archived = store.dischargePatientRecord(ctx.service, ctx.patient, reason, note, user.name);
   res.json({ archived, serviceId: ctx.service.id } satisfies DischargePatientResponse);
@@ -124,17 +138,17 @@ function handleCreateUpdate(store: VenusStore, req: AuthenticatedRequest, res: R
   const chosenAuthor = normalizeText(body.author);
   const validDoctor = store.listSafeUsers().find((d) => d.name.trim().toLowerCase() === chosenAuthor.toLowerCase());
   if (!validDoctor) {
-    res.status(400).json({ error: 'Veuillez sÃ©lectionner votre identitÃ© dans la liste des mÃ©decins avant dâ€™enregistrer votre avis.' });
+    res.status(400).json({ error: 'Veuillez sélectionner votre identité dans la liste des médecins avant d’enregistrer votre avis.' });
     return;
   }
   if (validDoctor.id !== user.id) {
-    res.status(403).json({ error: 'Vous ne pouvez enregistrer un avis que sous votre propre identitÃ© de session.' });
+    res.status(403).json({ error: 'Vous ne pouvez enregistrer un avis que sous votre propre identité de session.' });
     return;
   }
 
   const attachments = sanitizeAttachmentsInput(body.attachments);
   if (!attachments) {
-    res.status(400).json({ error: 'Format de piÃ¨ce jointe invalide.' });
+    res.status(400).json({ error: 'Format de pièce jointe invalide.' });
     return;
   }
   const note = normalizeText(body.note);
@@ -145,7 +159,7 @@ function handleCreateUpdate(store: VenusStore, req: AuthenticatedRequest, res: R
 
   const entry = {
     id: `cu-${randomUUID().slice(0, 8)}`,
-    time: 'Aujourdâ€™hui Â· Ã€ lâ€™instant',
+    time: 'Aujourd’hui Â· À l’instant',
     author: user.name,
     authorId: user.id,
     note: note || 'Document(s) clinique(s) joint(s).',
@@ -179,7 +193,7 @@ function findOwnedUpdateOrError(
     ? entry.authorId === user.id
     : entry.author.trim().toLowerCase() === user.name.trim().toLowerCase();
   if (!isOwner) {
-    res.status(403).json({ error: `Seul lâ€™auteur de cet avis peut le ${actionWord}.` });
+    res.status(403).json({ error: `Seul l’auteur de cet avis peut le ${actionWord}.` });
     return null;
   }
   return { ctx, entry };
@@ -194,12 +208,12 @@ function handleEditUpdate(store: VenusStore, req: AuthenticatedRequest, res: Res
 
   const attachments = body.attachments === undefined ? entry.attachments : sanitizeAttachmentsInput(body.attachments);
   if (!attachments) {
-    res.status(400).json({ error: 'Format de piÃ¨ce jointe invalide.' });
+    res.status(400).json({ error: 'Format de pièce jointe invalide.' });
     return;
   }
   const note = normalizeText(body.note);
   if (!note && attachments.length === 0) {
-    res.status(400).json({ error: 'Lâ€™avis ne peut pas Ãªtre vide.' });
+    res.status(400).json({ error: 'L’avis ne peut pas être vide.' });
     return;
   }
 
@@ -207,7 +221,7 @@ function handleEditUpdate(store: VenusStore, req: AuthenticatedRequest, res: Res
     target.note = note || 'Document(s) clinique(s) joint(s).';
     target.noteHtml = typeof body.noteHtml === 'string' && body.noteHtml ? sanitizeHtmlFallback(body.noteHtml) : undefined;
     target.attachments = attachments;
-    if (!target.time.includes('modifiÃ©')) target.time = `${target.time} Â· modifiÃ©`;
+    if (!target.time.includes('modifié')) target.time = `${target.time} Â· modifié`;
     if (ctx.patient.clinicalUpdates[0]?.id === target.id) {
       ctx.patient.updateNote = target.note;
       ctx.patient.time = target.time;
@@ -237,7 +251,7 @@ function handleCreateLab(store: VenusStore, req: AuthenticatedRequest, res: Resp
 
   const values = parseNumericLabMap(body.values);
   if (!values || Object.keys(values).length === 0) {
-    res.status(400).json({ error: 'Saisissez au moins une valeur biologique numÃ©rique valide.' });
+    res.status(400).json({ error: 'Saisissez au moins une valeur biologique numérique valide.' });
     return;
   }
 
@@ -272,11 +286,11 @@ function handleCreateImaging(store: VenusStore, req: AuthenticatedRequest, res: 
   const title = normalizeText(body.title);
   const conclusion = normalizeText(body.conclusion);
   if (!modality) {
-    res.status(400).json({ error: 'ModalitÃ© dâ€™imagerie invalide.' });
+    res.status(400).json({ error: 'Modalité d’imagerie invalide.' });
     return;
   }
   if (!title || !conclusion) {
-    res.status(400).json({ error: 'Lâ€™intitulÃ© et la conclusion sont requis.' });
+    res.status(400).json({ error: 'L’intitulé et la conclusion sont requis.' });
     return;
   }
 
@@ -304,7 +318,7 @@ function handleCreateAlert(store: VenusStore, req: AuthenticatedRequest, res: Re
   if (!body) return;
   const message = normalizeText(body.message);
   if (!message) {
-    res.status(400).json({ error: 'Le message dâ€™alerte est requis.' });
+    res.status(400).json({ error: 'Le message d’alerte est requis.' });
     return;
   }
 
@@ -318,9 +332,9 @@ function handleCreateAlert(store: VenusStore, req: AuthenticatedRequest, res: Re
     id: `custom-${randomUUID().slice(0, 8)}`,
     severity: body.severity === 'vigilance' ? ('vigilance' as const) : ('critique' as const),
     patientName: found?.patient.name ?? 'Consigne de garde',
-    location: found ? `${found.service.name} Â· ${found.patient.bed}` : 'Service',
+    location: found ? `${found.service.name} · ${found.patient.bed}` : 'Service',
     message,
-    time: 'Ã€ lâ€™instant',
+    time: 'À l’instant',
     serviceId: found?.service.id ?? '',
     patientId
   };
@@ -338,15 +352,26 @@ function handleRestoreAlerts(store: VenusStore, res: Response): void {
   res.json({ ok: true } satisfies OkResponse);
 }
 
-export function createPatientRouter(store: VenusStore): Router {
+function handleDeleteArchive(store: VenusStore, req: AuthenticatedRequest, res: Response): void {
+  const archiveId = String(req.params.id ?? '');
+  const removed = store.deleteArchivedPatient(archiveId);
+  if (!removed) {
+    res.status(404).json({ error: 'Dossier archivé introuvable.' });
+    return;
+  }
+  res.json({ ok: true } satisfies OkResponse);
+}
+
+export function createPatientRouter(store: VenusStore, bridge?: WhatsAppBridge): Router {
   const router = Router();
   const auth = requireAuth(store);
 
   router.get('/workspace', auth, withAuth((_req, res, user) => handleGetWorkspace(store, res, user)));
-  router.post('/patients', auth, withAuth((req, res, user) => handleCreatePatient(store, req, res, user)));
+  router.post('/patients', auth, withAuth((req, res, user) => handleCreatePatient(store, req, res, user, bridge)));
   router.patch('/patients/:id/status', auth, withAuth((req, res) => handleSetStatus(store, req, res)));
   router.post('/patients/:id/transfer', auth, withAuth((req, res, user) => handleTransferPatient(store, req, res, user)));
   router.post('/patients/:id/discharge', auth, withAuth((req, res, user) => handleDischargePatient(store, req, res, user)));
+  router.delete('/archives/:id', auth, withAuth((req, res) => handleDeleteArchive(store, req, res)));
   router.post('/patients/:id/updates', auth, withAuth((req, res, user) => handleCreateUpdate(store, req, res, user)));
   router.patch('/patients/:id/updates/:updateId', auth, withAuth((req, res, user) => handleEditUpdate(store, req, res, user)));
   router.delete('/patients/:id/updates/:updateId', auth, withAuth((req, res, user) => handleDeleteUpdate(store, req, res, user)));

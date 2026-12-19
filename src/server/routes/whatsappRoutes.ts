@@ -6,6 +6,7 @@ import type {
   ServiceDef,
   SexCode,
   UserAccount,
+  WhatsAppHistoryResponse,
   WhatsAppQueueItem,
   WhatsAppRejectResponse,
   WhatsAppSimulateResponse,
@@ -24,6 +25,11 @@ import {
 } from '../http.js';
 import { parseLabReportText } from '../labParser.js';
 import type { VenusStore } from '../store.js';
+import type { WhatsAppBridge } from '../whatsappBridge.js';
+
+function withBridgeStatus(state: WhatsAppState, bridge?: WhatsAppBridge): WhatsAppState {
+  return bridge ? bridge.mergeState(state) : state;
+}
 
 function parseWhatsAppValues(rawValues: unknown): Record<string, number> {
   if (!Array.isArray(rawValues)) return {};
@@ -46,7 +52,7 @@ function buildPatientFromWhatsAppItem(
   const last = normalizeText(body.newLastName ?? item.newLastName).toUpperCase();
   const first = normalizeText(body.newFirstName ?? item.newFirstName);
   if (!last || !first) {
-    return { error: 'Veuillez renseigner le nom et le prÃ©nom du nouveau malade.' };
+    return { error: 'Veuillez renseigner le nom et le prénom du nouveau malade.' };
   }
   const srv = store.findServiceById(normalizeText(body.newServiceId ?? item.newServiceId));
   if (!srv) {
@@ -74,16 +80,30 @@ function buildPatientFromWhatsAppItem(
   return { service: srv, patient };
 }
 
-function handleGetWhatsApp(store: VenusStore, res: Response): void {
-  res.json(store.getWhatsAppState() satisfies WhatsAppState);
+function handleGetWhatsApp(store: VenusStore, res: Response, bridge?: WhatsAppBridge): void {
+  res.json(withBridgeStatus(store.getWhatsAppState(), bridge) satisfies WhatsAppState);
 }
 
-function handlePairWhatsApp(store: VenusStore, res: Response): void {
+async function handleConnectWhatsApp(store: VenusStore, res: Response, bridge?: WhatsAppBridge): Promise<void> {
+  if (bridge) {
+    await bridge.connect();
+  }
+  res.json(withBridgeStatus(store.getWhatsAppState(), bridge) satisfies WhatsAppState);
+}
+
+async function handleRefreshChats(store: VenusStore, res: Response, bridge?: WhatsAppBridge): Promise<void> {
+  if (bridge) {
+    await bridge.refreshChats();
+  }
+  res.json(withBridgeStatus(store.getWhatsAppState(), bridge) satisfies WhatsAppState);
+}
+
+function handlePairWhatsApp(store: VenusStore, res: Response, bridge?: WhatsAppBridge): void {
   const wa = store.updateWhatsApp((state) => {
     state.connected = true;
     state.waStep = 'select_chats';
   });
-  res.json(wa satisfies WhatsAppState);
+  res.json(withBridgeStatus(wa, bridge) satisfies WhatsAppState);
 }
 
 function handleUpdateDiscussions(store: VenusStore, req: AuthenticatedRequest, res: Response): void {
@@ -98,29 +118,94 @@ function handleUpdateDiscussions(store: VenusStore, req: AuthenticatedRequest, r
   res.json(wa satisfies WhatsAppState);
 }
 
-function handleConfirmWhatsApp(store: VenusStore, req: AuthenticatedRequest, res: Response): void {
+async function handleConfirmWhatsApp(
+  store: VenusStore,
+  req: AuthenticatedRequest,
+  res: Response,
+  bridge?: WhatsAppBridge
+): Promise<void> {
   const body = readBodyRecordOr400(req, res);
   if (!body) return;
   const wa = store.getWhatsAppState();
-  if (Array.isArray(body.selectedIds)) {
-    const selected = new Set(body.selectedIds.map(String));
+  const requestedIds = Array.isArray(body.selectedIds) ? body.selectedIds.map(String) : null;
+  if (requestedIds) {
+    const selected = new Set(requestedIds);
     if (!wa.discussions.some((d) => selected.has(d.id))) {
-      res.status(400).json({ error: 'SÃ©lectionnez au moins une discussion fournisseur de bilans.' });
+      res.status(400).json({ error: 'Sélectionnez au moins une discussion fournisseur de bilans.' });
       return;
     }
   } else if (!wa.discussions.some((d) => d.checked)) {
-    res.status(400).json({ error: 'SÃ©lectionnez au moins une discussion fournisseur de bilans.' });
+    res.status(400).json({ error: 'Sélectionnez au moins une discussion fournisseur de bilans.' });
     return;
   }
   const updated = store.updateWhatsApp((state) => {
-    if (Array.isArray(body.selectedIds)) {
-      const selected = new Set(body.selectedIds.map(String));
+    if (requestedIds) {
+      const selected = new Set(requestedIds);
       for (const d of state.discussions) d.checked = selected.has(d.id);
     }
     state.connected = true;
     state.waStep = 'ready';
   });
-  res.json(updated satisfies WhatsAppState);
+  if (bridge) {
+    await bridge.syncSelectedGroupsHistory(requestedIds ?? undefined);
+  }
+  res.json(withBridgeStatus(store.getWhatsAppState() || updated, bridge) satisfies WhatsAppState);
+}
+
+async function handleSyncHistory(store: VenusStore, res: Response, bridge?: WhatsAppBridge): Promise<void> {
+  if (bridge) {
+    await bridge.syncSelectedGroupsHistory();
+  }
+  res.json(withBridgeStatus(store.getWhatsAppState(), bridge) satisfies WhatsAppState);
+}
+
+function handleGetHistory(req: AuthenticatedRequest, res: Response, bridge?: WhatsAppBridge): void {
+  const jid = typeof req.query.jid === 'string' && req.query.jid.trim() ? req.query.jid.trim() : undefined;
+  const messages = bridge ? bridge.getHistory(jid) : [];
+  const syncing = bridge ? bridge.getStatus().historySyncing : false;
+  res.json({ messages, total: messages.length, syncing } satisfies WhatsAppHistoryResponse);
+}
+
+async function handleExtractMessage(
+  store: VenusStore,
+  req: AuthenticatedRequest,
+  res: Response,
+  user: UserAccount,
+  bridge?: WhatsAppBridge
+): Promise<void> {
+  if (!bridge) {
+    res.status(404).json({ error: 'Pont WhatsApp non actif.' });
+    return;
+  }
+  const msgId = String(req.params.msgId ?? '');
+  const result = await bridge.extractHistoryMessageToQueue(msgId, user.id);
+  if (!result.item) {
+    res.status(400).json({ error: result.error || 'Aucune valeur biologique trouvée dans ce document.' });
+    return;
+  }
+  res.json({
+    item: result.item,
+    method: result.method,
+    valueCount: result.valueCount,
+    whatsapp: withBridgeStatus(store.getWhatsAppState(), bridge)
+  });
+}
+
+async function handleGetMedia(req: AuthenticatedRequest, res: Response, bridge?: WhatsAppBridge): Promise<void> {
+  if (!bridge) {
+    res.status(404).json({ error: 'Pont WhatsApp non actif.' });
+    return;
+  }
+  const msgId = String(req.params.msgId ?? '');
+  const media = await bridge.downloadHistoryMedia(msgId);
+  if (!media) {
+    res.status(404).send('Fichier WhatsApp indisponible ou expiré sur le serveur. Cliquez sur « Synchroniser tout l’historique » puis réessayez.');
+    return;
+  }
+  const safeFile = media.filename.replace(/["\r\n]/g, '_');
+  res.setHeader('Content-Type', media.mime);
+  res.setHeader('Content-Disposition', `inline; filename="${safeFile}"`);
+  res.send(media.buffer);
 }
 
 function handleReopenChatSelection(store: VenusStore, res: Response): void {
@@ -130,7 +215,12 @@ function handleReopenChatSelection(store: VenusStore, res: Response): void {
   res.json(wa satisfies WhatsAppState);
 }
 
-function handleDisconnectWhatsApp(store: VenusStore, res: Response): void {
+async function handleDisconnectWhatsApp(store: VenusStore, res: Response, bridge?: WhatsAppBridge): Promise<void> {
+  if (bridge) {
+    await bridge.disconnect();
+    res.json(withBridgeStatus(store.getWhatsAppState(), bridge) satisfies WhatsAppState);
+    return;
+  }
   const wa = store.updateWhatsApp((state) => {
     state.connected = false;
     state.waStep = 'qr';
@@ -145,9 +235,9 @@ function handleSimulateWhatsApp(store: VenusStore, res: Response): void {
     id: `wa-sim-${randomUUID().slice(0, 8)}`,
     fileType: 'PDF',
     filename: `Bilan_Moreau_Controle_${queueSize + 1}.pdf`,
-    sender: 'Discussion VENUS (+212 6 00 â€¢â€¢ â€¢â€¢ 88)',
-    caption: 'ContrÃ´le iono + NFS Box 1 USI',
-    receivedAt: 'Ã€ lâ€™instant',
+    sender: 'Discussion VENUS (+212 6 00 •• •• 88)',
+    caption: 'Contrôle iono + NFS Box 1 USI',
+    receivedAt: 'À l’instant',
     sampledLabel: formatCurrentTimestamp(),
     detectedName: 'MOREAU Claire',
     matchedServiceId: 'usi',
@@ -177,13 +267,13 @@ function handleValidateQueueItem(store: VenusStore, req: AuthenticatedRequest, r
   const wa = store.getWhatsAppState();
   const item = wa.queue.find((q) => q.id === queueId);
   if (!item) {
-    res.status(404).json({ error: 'Ã‰lÃ©ment introuvable dans la file WhatsApp.' });
+    res.status(404).json({ error: 'Élément introuvable dans la file WhatsApp.' });
     return;
   }
 
   const valuesObj = parseWhatsAppValues(Array.isArray(body.values) ? body.values : item.values);
   if (Object.keys(valuesObj).length === 0) {
-    res.status(400).json({ error: 'Le bilan doit contenir au moins une valeur biologique numÃ©rique valide.' });
+    res.status(400).json({ error: 'Le bilan doit contenir au moins une valeur biologique numérique valide.' });
     return;
   }
   const createNewMode = typeof body.createNewMode === 'boolean' ? body.createNewMode : item.createNewMode;
@@ -202,14 +292,14 @@ function handleValidateQueueItem(store: VenusStore, req: AuthenticatedRequest, r
   } else {
     const ctx = store.findPatientContext(String(body.matchedPatientId ?? item.matchedPatientId));
     if (!ctx) {
-      res.status(400).json({ error: 'SÃ©lectionnez un malade existant ou crÃ©ez un nouveau malade.' });
+      res.status(400).json({ error: 'Sélectionnez un malade existant ou créez un nouveau malade.' });
       return;
     }
     const critAlert = criticalAlertFromValues(valuesObj);
     outcome = store.commitWhatsAppValidation(queueId, () => {
       ctx.patient.labs.push(buildWhatsAppLab(item, valuesObj));
-      ctx.patient.time = 'Ã€ lâ€™instant';
-      ctx.patient.updateNote = `Nouveau bilan ${item.fileType} validÃ© depuis WhatsApp.`;
+      ctx.patient.time = 'À l’instant';
+      ctx.patient.updateNote = `Nouveau bilan ${item.fileType} validé depuis WhatsApp.`;
       if (critAlert) {
         ctx.patient.alert = critAlert;
         ctx.patient.status = 'critique';
@@ -219,7 +309,7 @@ function handleValidateQueueItem(store: VenusStore, req: AuthenticatedRequest, r
   }
 
   if (!outcome) {
-    res.status(400).json({ error: 'Ã‰lÃ©ment introuvable dans la file WhatsApp.' });
+    res.status(400).json({ error: 'Élément introuvable dans la file WhatsApp.' });
     return;
   }
   res.json({
@@ -233,7 +323,7 @@ function handleDeleteQueueItem(store: VenusStore, req: AuthenticatedRequest, res
   const queueId = String(req.params.id ?? '');
   const exists = store.getWhatsAppState().queue.some((q) => q.id === queueId);
   if (!exists) {
-    res.status(404).json({ error: 'Ã‰lÃ©ment introuvable dans la file WhatsApp.' });
+    res.status(404).json({ error: 'Élément introuvable dans la file WhatsApp.' });
     return;
   }
   const wa = store.updateWhatsApp((state) => {
@@ -242,16 +332,22 @@ function handleDeleteQueueItem(store: VenusStore, req: AuthenticatedRequest, res
   res.json({ whatsapp: wa } satisfies WhatsAppRejectResponse);
 }
 
-export function createWhatsAppRouter(store: VenusStore): Router {
+export function createWhatsAppRouter(store: VenusStore, bridge?: WhatsAppBridge): Router {
   const router = Router();
   const auth = requireAuth(store);
 
-  router.get('/', auth, withAuth((_req, res) => handleGetWhatsApp(store, res)));
-  router.post('/pair', auth, withAuth((_req, res) => handlePairWhatsApp(store, res)));
+  router.get('/', auth, withAuth((_req, res) => handleGetWhatsApp(store, res, bridge)));
+  router.post('/connect', auth, withAuth((_req, res) => handleConnectWhatsApp(store, res, bridge)));
+  router.post('/refresh-chats', auth, withAuth((_req, res) => handleRefreshChats(store, res, bridge)));
+  router.post('/pair', auth, withAuth((_req, res) => handlePairWhatsApp(store, res, bridge)));
   router.put('/discussions', auth, withAuth((req, res) => handleUpdateDiscussions(store, req, res)));
-  router.post('/confirm', auth, withAuth((req, res) => handleConfirmWhatsApp(store, req, res)));
+  router.post('/confirm', auth, withAuth((req, res) => handleConfirmWhatsApp(store, req, res, bridge)));
+  router.post('/sync-history', auth, withAuth((_req, res) => handleSyncHistory(store, res, bridge)));
+  router.get('/history', auth, withAuth((req, res) => handleGetHistory(req, res, bridge)));
+  router.post('/history/:msgId/extract', auth, withAuth((req, res, user) => handleExtractMessage(store, req, res, user, bridge)));
+  router.get('/media/:msgId', auth, withAuth((req, res) => handleGetMedia(req, res, bridge)));
   router.post('/reopen-chats', auth, withAuth((_req, res) => handleReopenChatSelection(store, res)));
-  router.post('/disconnect', auth, withAuth((_req, res) => handleDisconnectWhatsApp(store, res)));
+  router.post('/disconnect', auth, withAuth((_req, res) => handleDisconnectWhatsApp(store, res, bridge)));
   router.post('/simulate', auth, withAuth((_req, res) => handleSimulateWhatsApp(store, res)));
   router.post('/queue/:id/validate', auth, withAuth((req, res, user) => handleValidateQueueItem(store, req, res, user)));
   router.delete('/queue/:id', auth, withAuth((req, res) => handleDeleteQueueItem(store, req, res)));

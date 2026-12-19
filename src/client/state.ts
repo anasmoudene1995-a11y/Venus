@@ -9,6 +9,7 @@ import type {
   ServiceDef,
   StaffChatMessage,
   StaffProviderId,
+  WhatsAppHistoryMessage,
   WhatsAppQueueItem,
   WhatsAppState
 } from '../shared/types.js';
@@ -68,12 +69,15 @@ export interface NavigationState {
   selectedPatientId: string;
   activeTab: PatientTab;
   newPatientDefaultServiceId: string | null;
+  newPatientPrefill: { lastName: string; firstName: string; dx: string; sourceMsgId?: string } | null;
   searchQuery: string;
   sidebarCollapsed: boolean;
 }
 
 export interface WhatsAppViewState {
   data: WhatsAppState;
+  history: WhatsAppHistoryMessage[];
+  historySearchQuery: string;
   selectedQueueId: string | null;
   showRawText: boolean;
   /** Uncommitted edits keyed by queue item id; canonical queue data stays untouched until validation. */
@@ -147,6 +151,7 @@ export function createInitialClientState(): ClientState {
       selectedPatientId: 'r1',
       activeTab: 'updates',
       newPatientDefaultServiceId: null,
+      newPatientPrefill: null,
       searchQuery: '',
       sidebarCollapsed: false
     },
@@ -158,6 +163,8 @@ export function createInitialClientState(): ClientState {
         queue: []
       },
       selectedQueueId: null,
+      history: [],
+      historySearchQuery: '',
       showRawText: false,
       drafts: {}
     },

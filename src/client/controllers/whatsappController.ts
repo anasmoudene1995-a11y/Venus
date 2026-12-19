@@ -51,25 +51,153 @@ function syncDraftWhatsAppInputs(item: WhatsAppQueueItem | undefined): void {
   };
 }
 
+let waPollTimer: ReturnType<typeof setInterval> | null = null;
+
+function stopWhatsAppPolling(): void {
+  if (waPollTimer) {
+    clearInterval(waPollTimer);
+    waPollTimer = null;
+  }
+}
+
+function startWhatsAppPolling(): void {
+  stopWhatsAppPolling();
+  waPollTimer = setInterval(() => {
+    if (clientState.nav.view !== 'whatsapp' || !clientState.auth.authenticated) {
+      stopWhatsAppPolling();
+      return;
+    }
+    void api.getWhatsAppState().then((wa) => {
+      const prevStep = clientState.whatsapp.data.waStep;
+      const prevQr = clientState.whatsapp.data.qrDataUrl;
+      const prevStatus = clientState.whatsapp.data.bridgeStatus;
+      clientState.whatsapp.data = wa;
+      if (wa.bridgeStatus === 'connected' || wa.bridgeStatus === 'disconnected' || wa.bridgeStatus === 'error') {
+        stopWhatsAppPolling();
+      }
+      if (wa.waStep !== prevStep || wa.qrDataUrl !== prevQr || wa.bridgeStatus !== prevStatus) {
+        renderApp();
+      }
+    }).catch(() => {
+      stopWhatsAppPolling();
+    });
+  }, 2500);
+}
+
+async function loadWhatsAppHistory(): Promise<void> {
+  try {
+    const res = await api.getWhatsAppHistory();
+    clientState.whatsapp.history = res.messages;
+  } catch {
+    // Keep existing history visible if fetch fails.
+  }
+}
+
+function parsePatientNameFromFile(filename: string, fallbackText: string): { lastName: string; firstName: string } {
+  const source = (filename || fallbackText || '').replace(/\.[^.]+$/, '');
+  const cleaned = source
+    .replace(/\[.*?\]/g, ' ')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\d{4,}\b/g, ' ')
+    .replace(/\s+\d+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const parts = cleaned.split(' ').filter(Boolean);
+  return {
+    lastName: (parts[0] ?? '').toUpperCase(),
+    firstName: parts.slice(1).join(' ')
+  };
+}
+
+export function handleWhatsAppHistorySearch(input: HTMLInputElement): void {
+  clientState.whatsapp.historySearchQuery = input.value;
+  renderApp();
+  const el = document.getElementById('wa-history-search');
+  if (el instanceof HTMLInputElement) {
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }
+}
+
 export const whatsappActions: Record<string, ActionHandler> = {
-  'open-whatsapp': () => {
+  'open-whatsapp': async () => {
     clientState.nav.view = 'whatsapp';
     renderApp();
+    try {
+      const wa = await api.getWhatsAppState();
+      clientState.whatsapp.data = wa;
+      if (wa.waStep === 'ready') {
+        await loadWhatsAppHistory();
+      }
+      renderApp();
+      if (wa.waStep === 'qr' && (wa.bridgeStatus === 'connecting' || wa.bridgeStatus === 'qr')) {
+        startWhatsAppPolling();
+      }
+    } catch {
+      // Keep cached state visible if polling fails.
+    }
+  },
+  'wa-extract-msg': async (target) => {
+    const msgId = target.dataset.msgId;
+    if (!msgId) return;
+    showToast('Extraction automatique du bilan en cours…');
+    const res = await api.extractWhatsAppMessage(msgId);
+    clientState.whatsapp.data = res.whatsapp;
+    clientState.whatsapp.selectedQueueId = res.item.id;
+    await loadWhatsAppHistory();
+    await refreshWorkspace();
+    const via = res.method === 'ai' ? 'OCR IA' : 'PDF';
+    showToast(`${res.valueCount} paramètre(s) extrait(s) automatiquement (${via}) — prêt à valider !`);
+  },
+  'wa-create-patient-from-msg': (target) => {
+    const msgId = target.dataset.msgId;
+    const msg = clientState.whatsapp.history.find((m) => m.id === msgId);
+    const { lastName, firstName } = parsePatientNameFromFile(msg?.filename ?? '', msg?.text ?? '');
+    clientState.nav.newPatientPrefill = {
+      lastName,
+      firstName,
+      dx: msg?.filename ? `Document reçu via WhatsApp (${msg.filename})` : '',
+      sourceMsgId: msg?.id
+    };
+    clientState.ui.modal = 'new_patient';
+    renderApp();
+  },
+  'wa-sync-history': async () => {
+    clientState.whatsapp.data = await api.syncWhatsAppHistory();
+    await loadWhatsAppHistory();
+    await refreshWorkspace();
+    showToast(`Historique synchronisé · ${clientState.whatsapp.history.length} message(s) récupéré(s).`);
+  },
+  'wa-connect': async () => {
+    const wa = await api.connectWhatsApp();
+    clientState.whatsapp.data = wa;
+    renderApp();
+    if (wa.bridgeStatus === 'connecting' || wa.bridgeStatus === 'qr') {
+      startWhatsAppPolling();
+    }
+  },
+  'wa-refresh-chats': async () => {
+    clientState.whatsapp.data = await api.refreshWhatsAppChats();
+    showToast('Liste des discussions WhatsApp actualisée.');
   },
   'wa-pair': async () => {
+    stopWhatsAppPolling();
     clientState.whatsapp.data = await api.pairWhatsApp();
     renderApp();
   },
   'wa-confirm': async () => {
     const selectedIds = clientState.whatsapp.data.discussions.filter((d) => d.checked).map((d) => d.id);
     clientState.whatsapp.data = await api.confirmWhatsApp(selectedIds);
-    showToast(`WhatsApp connecté en permanence · ${selectedIds.length} discussion(s) surveillée(s).`);
+    await loadWhatsAppHistory();
+    renderApp();
+    showToast(`WhatsApp connecté · ${selectedIds.length} discussion(s) surveillée(s) · ${clientState.whatsapp.history.length} message(s) importé(s).`);
   },
   'wa-reopen-chats': async () => {
     clientState.whatsapp.data = await api.reopenWhatsAppChatSelection();
     renderApp();
   },
   'wa-disconnect': async () => {
+    stopWhatsAppPolling();
     clientState.whatsapp.data = await api.disconnectWhatsApp();
     showToast('Session WhatsApp déconnectée.');
   },

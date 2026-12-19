@@ -96,17 +96,17 @@ function renderServiceNavItem(srv: ServiceDef): string {
       type="button"
       data-action="open-service"
       data-service-id="${escapeHtml(srv.id)}"
-      class="w-full rounded-lg px-3 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+      class="w-full rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
       style="background-color: ${active ? 'var(--sidebar-surface)' : 'transparent'}; border: 1px solid ${active ? 'var(--sidebar-border)' : 'transparent'};"
     >
-      <span class="flex items-center gap-2.5 min-w-0">
+      <span class="flex items-center gap-2 min-w-0">
         <span class="opacity-85 shrink-0">${serviceIcon(srv.id)}</span>
         <span class="min-w-0">
-          <span class="block text-sm font-semibold truncate">${escapeHtml(srv.name)}</span>
-          ${srv.showSubtitle ? `<span class="block text-xs opacity-75 truncate">${escapeHtml(srv.subtitle)}</span>` : ''}
+          <span class="block text-[13px] font-semibold leading-tight truncate">${escapeHtml(srv.name)}</span>
+          ${srv.showSubtitle ? `<span class="block text-[11px] leading-tight opacity-75 truncate">${escapeHtml(srv.subtitle)}</span>` : ''}
         </span>
       </span>
-      <span class="tabular-nums rounded-full px-2 py-0.5 text-xs font-semibold shrink-0" style="background-color: var(--badge-bg); color: var(--badge-text);">${srv.patients.length}</span>
+      <span class="tabular-nums rounded-full px-1.5 py-0.5 text-[11px] font-semibold shrink-0" style="background-color: var(--badge-bg); color: var(--badge-text);">${srv.patients.length}</span>
     </button>
   `;
 }
@@ -114,7 +114,7 @@ function renderServiceNavItem(srv: ServiceDef): string {
 function renderSidebarViewFooter(): string {
   const user = clientState.auth.currentUser;
   return `
-    <div class="px-4 py-3 border-t space-y-2.5 text-xs" style="border-color: var(--sidebar-border);">
+    <div class="px-3 py-2 border-t space-y-1.5 text-xs" style="border-color: var(--sidebar-border);">
       <div class="min-w-0">
         <div class="font-semibold truncate">${escapeHtml(user?.name || 'Dr MOUDENE Anas')}</div>
         <div class="opacity-75 truncate">${escapeHtml(user?.role || 'Anesthésiste-Réanimateur')}</div>
@@ -139,12 +139,12 @@ export function renderSidebarView(): string {
 
   return `
     <aside class="w-full md:w-72 shrink-0 flex flex-col border-b md:border-b-0 md:border-r" style="background-color: var(--sidebar-bg); color: var(--sidebar-text); border-color: var(--sidebar-border);">
-      <div class="relative px-5 pt-6 pb-5 border-b flex flex-col items-center cursor-pointer" style="border-color: var(--sidebar-border);" data-action="go-home" title="Revenir à l’accueil">
+      <div class="group relative px-4 pt-3 pb-2.5 border-b flex flex-col items-center cursor-pointer" style="border-color: var(--sidebar-border);" data-action="go-home" title="Revenir à l’accueil">
         <button
           type="button"
           data-action="toggle-sidebar"
           title="Plier la barre latérale"
-          class="absolute top-3 right-3 w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer transition-opacity hover:opacity-90"
+          class="absolute top-2.5 right-2.5 w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer transition-opacity hover:opacity-90 z-10"
           style="background-color: var(--sidebar-surface); border-color: var(--sidebar-border); color: var(--sidebar-text);"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
@@ -153,31 +153,31 @@ export function renderSidebarView(): string {
             <path d="m16 15-3-3 3-3"/>
           </svg>
         </button>
-        <img src="/assets/logo-venus-beige.png" alt="VENUS" class="w-40 h-auto select-none" />
-        <div class="mt-2 text-[11px] font-medium tracking-wide opacity-85">By Dr MOUDENE Anas</div>
+        <img src="/assets/logo-venus-beige.png" alt="VENUS" class="w-16 group-hover:w-40 h-auto select-none transition-all duration-300 ease-in-out" />
+        <div class="mt-1 text-[10px] group-hover:text-[11px] font-medium tracking-wide opacity-85 transition-all duration-300">By Dr MOUDENE Anas</div>
       </div>
 
-      <div class="px-3.5 pt-3.5 pb-2">
+      <div class="px-3 pt-2.5 pb-1.5">
         <div class="relative">
-          <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 opacity-70" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
-          <input id="search-input" type="text" value="${escapeHtml(nav.searchQuery)}" placeholder="Rechercher un malade…" class="w-full rounded-lg pl-9 pr-3 py-2 text-xs outline-none border" style="background-color: var(--sidebar-surface); border-color: var(--sidebar-border); color: var(--sidebar-text);" />
+          <svg class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 opacity-70" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+          <input id="search-input" type="text" value="${escapeHtml(nav.searchQuery)}" placeholder="Rechercher un malade…" class="w-full rounded-lg pl-8 pr-2.5 py-1.5 text-xs outline-none border" style="background-color: var(--sidebar-surface); border-color: var(--sidebar-border); color: var(--sidebar-text);" />
         </div>
       </div>
 
-      <div class="px-4 pt-2 pb-1 flex items-center justify-between text-xs font-semibold tracking-wide uppercase opacity-75">
+      <div class="px-3.5 pt-1 pb-0.5 flex items-center justify-between text-[11px] font-semibold tracking-wide uppercase opacity-75">
         <span>Services</span>
-        <button type="button" data-action="go-home" class="text-xs font-medium normal-case underline-offset-2 hover:underline cursor-pointer">Accueil</button>
+        <button type="button" data-action="go-home" class="text-[11px] font-medium normal-case underline-offset-2 hover:underline cursor-pointer">Accueil</button>
       </div>
 
-      <nav class="flex-1 overflow-y-auto px-2.5 pb-3 space-y-1">
+      <nav class="flex-1 overflow-y-auto px-2 pb-2 space-y-0.5">
         ${workspace.services.map(renderServiceNavItem).join('')}
       </nav>
 
-      <div class="px-3 pb-2">
+      <div class="px-2.5 pb-1.5">
         <button
           type="button"
           data-action="open-archives"
-          class="w-full rounded-lg px-3 py-2 flex items-center justify-between text-xs font-semibold border cursor-pointer transition-colors hover:opacity-90"
+          class="w-full rounded-lg px-2.5 py-1.5 flex items-center justify-between text-xs font-semibold border cursor-pointer transition-colors hover:opacity-90"
           style="background-color: ${nav.view === 'archives' ? 'var(--sidebar-surface)' : 'transparent'}; border-color: var(--sidebar-border); color: var(--sidebar-text);"
         >
           <span>Archives</span>

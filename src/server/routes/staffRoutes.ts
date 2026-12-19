@@ -37,11 +37,11 @@ function resolveSavedStaffPayload(
   const model = String(body.model ?? existing.config.model ?? meta.defaultModel).trim();
   const finalKey = (typeof body.apiKey === 'string' ? body.apiKey.trim() : '') || existing.config.apiKey;
 
-  if (!model) return { error: 'Veuillez prÃ©ciser le nom exact du modÃ¨le.' };
-  if (!finalKey) return { error: 'Veuillez saisir votre clÃ© API avant dâ€™activer Staff MÃ©dical.' };
+  if (!model) return { error: 'Veuillez préciser le nom exact du modèle.' };
+  if (!finalKey) return { error: 'Veuillez saisir votre clé API avant d’activer Staff Médical.' };
 
   if (typeof body.systemPrompt === 'string' && !body.systemPrompt.trim()) {
-    return { error: 'Les instructions systÃ¨me ne peuvent pas Ãªtre vides.' };
+    return { error: 'Les instructions système ne peuvent pas être vides.' };
   }
 
   return {
@@ -107,7 +107,7 @@ function findChatContextOr404(
 function handleGetChat(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
   const patientId = String(req.params.patientId ?? 'r1');
   if (!store.getSafeStaffConfig(user.id).configured) {
-    res.status(403).json({ error: 'Veuillez dâ€™abord configurer votre clÃ© API.' });
+    res.status(403).json({ error: 'Veuillez d’abord configurer votre clé API.' });
     return;
   }
   if (patientId !== '__all__' && !store.findPatientContext(patientId)) {
@@ -135,7 +135,7 @@ function validateChatTurnOrError(
   if (!body) return null;
   const patientId = String(req.params.patientId ?? 'r1');
   if (!store.getSafeStaffConfig(user.id).configured) {
-    res.status(403).json({ error: 'Veuillez dâ€™abord configurer votre clÃ© API.' });
+    res.status(403).json({ error: 'Veuillez d’abord configurer votre clé API.' });
     return null;
   }
   const ctx = findChatContextOr404(store, patientId, res);
@@ -143,11 +143,11 @@ function validateChatTurnOrError(
 
   const attachments = sanitizeAttachmentsInput(body.attachments);
   if (!attachments) {
-    res.status(400).json({ error: 'Format de piÃ¨ce jointe invalide.' });
+    res.status(400).json({ error: 'Format de pièce jointe invalide.' });
     return null;
   }
   const rawMsg = String(body.message ?? '').trim();
-  const text = rawMsg || (attachments.length > 0 ? 'PiÃ¨ce(s) jointe(s) envoyÃ©e(s) pour analyse' : '');
+  const text = rawMsg || (attachments.length > 0 ? 'Pièce(s) jointe(s) envoyée(s) pour analyse' : '');
   if (!text) {
     res.status(400).json({ error: 'Saisissez un message ou joignez un fichier.' });
     return null;
@@ -174,7 +174,7 @@ async function handleSendChat(store: VenusStore, req: AuthenticatedRequest, res:
       allServices: store.getServices()
     });
     const thread = store.ensureUserStaffChatThread(user.id, patientId);
-    thread.push({ id: randomUUID(), role: 'user', time: 'Ã€ lâ€™instant', text, attachments });
+    thread.push({ id: randomUUID(), role: 'user', time: 'À l’instant', text, attachments });
     thread.push(aiMsg);
     store.save();
     res.json({ messages: thread } satisfies StaffChatResponse);
@@ -202,7 +202,7 @@ function handleCopyToJournal(store: VenusStore, req: AuthenticatedRequest, res: 
 
   store.addClinicalUpdate(ctx.patient.id, {
     id: `cu-staff-${randomUUID().slice(0, 8)}`,
-    time: 'Aujourdâ€™hui Â· Staff MÃ©dical (IA)',
+    time: 'Aujourd’hui Â· Staff Médical (IA)',
     author: user.name,
     authorId: user.id,
     note: msg.text,

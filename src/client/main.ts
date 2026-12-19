@@ -30,6 +30,7 @@ import {
 } from './controllers/staffController.js';
 import {
   handleWhatsAppDiscussionToggle,
+  handleWhatsAppHistorySearch,
   whatsappActions,
   whatsappChangeHandlers
 } from './controllers/whatsappController.js';
@@ -89,7 +90,7 @@ export async function bootstrap(): Promise<void> {
 
 function handleMouseDown(event: Event): void {
   const target = event.target;
-  if (!(target instanceof HTMLElement)) return;
+  if (!(target instanceof Element)) return;
   const richBtn = target.closest<HTMLElement>('[data-rich-cmd]');
   if (!richBtn) return;
   event.preventDefault();
@@ -98,8 +99,8 @@ function handleMouseDown(event: Event): void {
 
 function handleClick(event: Event): void {
   const target = event.target;
-  if (!(target instanceof HTMLElement)) return;
-  if (target.dataset.action === 'backdrop-close') {
+  if (!(target instanceof Element)) return;
+  if (target instanceof HTMLElement && target.dataset.action === 'backdrop-close') {
     clientState.ui.modal = null;
     renderModalRoot();
     return;
@@ -120,6 +121,8 @@ function handleInput(event: Event): void {
   if (!(target instanceof HTMLElement)) return;
   if (target.id === 'search-input' && target instanceof HTMLInputElement) {
     handleSearchInput(target);
+  } else if (target.id === 'wa-history-search' && target instanceof HTMLInputElement) {
+    handleWhatsAppHistorySearch(target);
   } else if (target.id === 'new-update-editor') {
     handleEditorInput(target);
   }
