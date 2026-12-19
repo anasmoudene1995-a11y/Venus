@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
+import type { AuthStateResponse, AuthUserResponse, OkResponse } from '../../shared/types.js';
 import { hashPassword, verifyPassword } from '../crypto.js';
 import {
   clearSessionCookie,
@@ -20,7 +21,7 @@ function handleGetAuthState(store: VenusStore, req: Request, res: Response): voi
     currentUser: user ? store.toSafeUser(user) : null,
     rememberedAccount: remembered ? store.toSafeUser(remembered) : null,
     accounts: user ? store.listSafeUsers() : []
-  });
+  } satisfies AuthStateResponse);
 }
 
 function handleQuickLogin(store: VenusStore, _req: Request, res: Response): void {
@@ -31,7 +32,7 @@ function handleQuickLogin(store: VenusStore, _req: Request, res: Response): void
   }
   const session = store.createSession(remembered.id);
   setSessionCookie(res, session.id);
-  res.json({ user: store.toSafeUser(remembered) });
+  res.json({ user: store.toSafeUser(remembered) } satisfies AuthUserResponse);
 }
 
 function handleLogin(store: VenusStore, req: Request, res: Response): void {
@@ -55,7 +56,7 @@ function handleLogin(store: VenusStore, req: Request, res: Response): void {
   store.setRememberedUserId(remember ? found.id : null);
   const session = store.createSession(found.id);
   setSessionCookie(res, session.id);
-  res.json({ user: store.toSafeUser(found) });
+  res.json({ user: store.toSafeUser(found) } satisfies AuthUserResponse);
 }
 
 function parseRegisterPayload(rawBody: Record<string, unknown>) {
@@ -93,14 +94,14 @@ function handleRegister(store: VenusStore, req: Request, res: Response): void {
   store.setRememberedUserId(account.id);
   const session = store.createSession(account.id);
   setSessionCookie(res, session.id);
-  res.status(201).json({ user: store.toSafeUser(account) });
+  res.status(201).json({ user: store.toSafeUser(account) } satisfies AuthUserResponse);
 }
 
 function handleLock(store: VenusStore, req: Request, res: Response): void {
   const cookies = parseCookies(req.headers.cookie);
   store.deleteSession(cookies[SESSION_COOKIE_NAME]);
   clearSessionCookie(res);
-  res.json({ ok: true });
+  res.json({ ok: true } satisfies OkResponse);
 }
 
 function handleLogout(store: VenusStore, req: Request, res: Response): void {
@@ -108,7 +109,7 @@ function handleLogout(store: VenusStore, req: Request, res: Response): void {
   store.deleteSession(cookies[SESSION_COOKIE_NAME]);
   store.setRememberedUserId(null);
   clearSessionCookie(res);
-  res.json({ ok: true });
+  res.json({ ok: true } satisfies OkResponse);
 }
 
 export function createAuthRouter(store: VenusStore): Router {

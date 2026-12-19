@@ -1,7 +1,9 @@
 import type {
   AlertMutationResponse,
+  ApiErrorResponse,
   AttachmentItem,
   AuthStateResponse,
+  AuthUserResponse,
   ClinicalUpdatePayload,
   ClinicalUpdateResponse,
   CreateAlertPayload,
@@ -12,12 +14,14 @@ import type {
   LabMutationResponse,
   OkResponse,
   PatientMutationResponse,
-  PatientRecord,
   PatientStatus,
-  SafeStaffAiConfig,
-  SafeUserAccount,
+  PatientStatusResponse,
   StaffChatMessage,
+  StaffChatResponse,
   StaffConfigPayload,
+  StaffConfigQueryResponse,
+  StaffConfigResponse,
+  StaffJournalCopyResponse,
   ValidateWhatsAppPayload,
   WhatsAppRejectResponse,
   WhatsAppSimulateResponse,
@@ -43,15 +47,15 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
-function parseJsonPayload<T>(response: Response): Promise<T & { error?: string; messages?: StaffChatMessage[] }> {
+function parseJsonPayload<T>(response: Response): Promise<T & ApiErrorResponse> {
   return response
     .json()
-    .then((data) => data as T & { error?: string; messages?: StaffChatMessage[] })
+    .then((data) => data as T & ApiErrorResponse)
     .catch(() => {
       if (response.ok) {
-        throw new ApiError('Réponse serveur invalide (JSON attendu).', response.status);
+        throw new ApiError('RÃƒÂ©ponse serveur invalide (JSON attendu).', response.status);
       }
-      return {} as T & { error?: string; messages?: StaffChatMessage[] };
+      return {} as T & ApiErrorResponse;
     });
 }
 
@@ -76,14 +80,14 @@ async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   getAuthState: () => requestJson<AuthStateResponse>('/api/auth/state'),
-  quickLogin: () => requestJson<{ user: SafeUserAccount }>('/api/auth/quick-login', { method: 'POST', body: '{}' }),
+  quickLogin: () => requestJson<AuthUserResponse>('/api/auth/quick-login', { method: 'POST', body: '{}' }),
   login: (identifier: string, password: string, remember: boolean) =>
-    requestJson<{ user: SafeUserAccount }>('/api/auth/login', {
+    requestJson<AuthUserResponse>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ identifier, password, remember })
     }),
   register: (name: string, role: string, username: string, password: string) =>
-    requestJson<{ user: SafeUserAccount }>('/api/auth/register', {
+    requestJson<AuthUserResponse>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({ name, role, username, password })
     }),
@@ -97,7 +101,7 @@ export const api = {
       body: JSON.stringify(payload)
     }),
   setPatientStatus: (patientId: string, status: PatientStatus) =>
-    requestJson<{ patient: PatientRecord }>('/api/patients/' + encodeURIComponent(patientId) + '/status', {
+    requestJson<PatientStatusResponse>('/api/patients/' + encodeURIComponent(patientId) + '/status', {
       method: 'PATCH',
       body: JSON.stringify({ status })
     }),
@@ -168,25 +172,25 @@ export const api = {
     requestJson<WhatsAppRejectResponse>('/api/whatsapp/queue/' + encodeURIComponent(queueId), { method: 'DELETE' }),
 
   getStaffConfig: () =>
-    requestJson<{ config: SafeStaffAiConfig; defaultPrompt: string }>('/api/staff/config'),
+    requestJson<StaffConfigQueryResponse>('/api/staff/config'),
   saveStaffConfig: (payload: StaffConfigPayload) =>
-    requestJson<{ config: SafeStaffAiConfig }>('/api/staff/config', {
+    requestJson<StaffConfigResponse>('/api/staff/config', {
       method: 'PUT',
       body: JSON.stringify(payload)
     }),
   clearStaffKey: () =>
-    requestJson<{ config: SafeStaffAiConfig }>('/api/staff/config/key', { method: 'DELETE' }),
+    requestJson<StaffConfigResponse>('/api/staff/config/key', { method: 'DELETE' }),
   resetStaffPrompt: () =>
-    requestJson<{ config: SafeStaffAiConfig }>('/api/staff/config/reset-prompt', { method: 'POST', body: '{}' }),
+    requestJson<StaffConfigResponse>('/api/staff/config/reset-prompt', { method: 'POST', body: '{}' }),
   getStaffChat: (patientId: string) =>
-    requestJson<{ messages: StaffChatMessage[] }>('/api/staff/chat/' + encodeURIComponent(patientId)),
+    requestJson<StaffChatResponse>('/api/staff/chat/' + encodeURIComponent(patientId)),
   sendStaffChat: (patientId: string, message: string, attachments: AttachmentItem[]) =>
-    requestJson<{ messages: StaffChatMessage[] }>('/api/staff/chat/' + encodeURIComponent(patientId), {
+    requestJson<StaffChatResponse>('/api/staff/chat/' + encodeURIComponent(patientId), {
       method: 'POST',
       body: JSON.stringify({ message, attachments })
     }),
   copyStaffReplyToJournal: (patientId: string, messageId: string) =>
-    requestJson<{ serviceId: string; patientId: string }>(
+    requestJson<StaffJournalCopyResponse>(
       '/api/staff/chat/' + encodeURIComponent(patientId) + '/copy-to-journal',
       { method: 'POST', body: JSON.stringify({ messageId }) }
     )

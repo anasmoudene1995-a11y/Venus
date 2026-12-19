@@ -219,6 +219,15 @@ export interface AuthStateResponse {
   accounts: SafeUserAccount[];
 }
 
+export interface AuthUserResponse {
+  user: SafeUserAccount;
+}
+
+export interface ApiErrorResponse {
+  error: string;
+  messages?: StaffChatMessage[];
+}
+
 export interface WorkspaceSnapshot {
   currentUser: SafeUserAccount;
   doctors: SafeUserAccount[];
@@ -228,6 +237,28 @@ export interface WorkspaceSnapshot {
   dismissedCount: number;
   whatsapp: WhatsAppState;
   staffConfig: SafeStaffAiConfig;
+}
+
+export interface PatientStatusResponse {
+  patient: PatientRecord;
+}
+
+export interface StaffConfigQueryResponse {
+  config: SafeStaffAiConfig;
+  defaultPrompt: string;
+}
+
+export interface StaffConfigResponse {
+  config: SafeStaffAiConfig;
+}
+
+export interface StaffChatResponse {
+  messages: StaffChatMessage[];
+}
+
+export interface StaffJournalCopyResponse {
+  serviceId: string;
+  patientId: string;
 }
 
 export interface OkResponse {

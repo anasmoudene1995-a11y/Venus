@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { AttachmentItem, UserAccount } from '../shared/types.js';
+import type { ApiErrorResponse, AttachmentItem, UserAccount } from '../shared/types.js';
 import { SESSION_MAX_AGE_MS, type VenusStore } from './store.js';
 
 export const SESSION_COOKIE_NAME = 'venus_sid';
@@ -22,15 +22,11 @@ export class ProviderError extends ApiError {
   }
 }
 
-export function sendApiError(res: Response, status: number, message: string): void {
-  res.status(status).json({ error: message });
-}
-
 /** Logs the real failure server-side and returns a generic 500 payload to clients. */
 export function sendInternalError(res: Response, err: unknown, context: string): void {
   const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   console.error(`VENUS ${context}: ${detail}`);
-  res.status(500).json({ error: 'Erreur interne du serveur VENUS.' });
+  res.status(500).json({ error: 'Erreur interne du serveur VENUS.' } satisfies ApiErrorResponse);
 }
 
 export interface AuthenticatedRequest extends Request {

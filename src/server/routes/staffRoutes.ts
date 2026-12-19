@@ -3,10 +3,15 @@ import { Router, type Response } from 'express';
 import { formatStaffJournalHtml } from '../../shared/html.js';
 import { AI_PROVIDERS, isStaffProviderId } from '../../shared/providers.js';
 import type {
+  ApiErrorResponse,
   AttachmentItem,
   PatientRecord,
   ServiceDef,
   StaffChatMessage,
+  StaffChatResponse,
+  StaffConfigQueryResponse,
+  StaffConfigResponse,
+  StaffJournalCopyResponse,
   StaffProviderId,
   UserAccount
 } from '../../shared/types.js';
@@ -32,11 +37,11 @@ function resolveSavedStaffPayload(
   const model = String(body.model ?? existing.config.model ?? meta.defaultModel).trim();
   const finalKey = (typeof body.apiKey === 'string' ? body.apiKey.trim() : '') || existing.config.apiKey;
 
-  if (!model) return { error: 'Veuillez préciser le nom exact du modèle.' };
-  if (!finalKey) return { error: 'Veuillez saisir votre clé API avant d’activer Staff Médical.' };
+  if (!model) return { error: 'Veuillez prÃ©ciser le nom exact du modÃ¨le.' };
+  if (!finalKey) return { error: 'Veuillez saisir votre clÃ© API avant dâ€™activer Staff MÃ©dical.' };
 
   if (typeof body.systemPrompt === 'string' && !body.systemPrompt.trim()) {
-    return { error: 'Les instructions système ne peuvent pas être vides.' };
+    return { error: 'Les instructions systÃ¨me ne peuvent pas Ãªtre vides.' };
   }
 
   return {
@@ -57,7 +62,7 @@ function handleGetConfig(store: VenusStore, res: Response, user: UserAccount): v
   res.json({
     config: store.getSafeStaffConfig(user.id),
     defaultPrompt: store.getDefaultPrompt()
-  });
+  } satisfies StaffConfigQueryResponse);
 }
 
 function handleSaveConfig(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
@@ -70,18 +75,18 @@ function handleSaveConfig(store: VenusStore, req: AuthenticatedRequest, res: Res
     return;
   }
   store.saveStaffAiSettings(user.id, parsed.config, parsed.prompt);
-  res.json({ config: store.getSafeStaffConfig(user.id) });
+  res.json({ config: store.getSafeStaffConfig(user.id) } satisfies StaffConfigResponse);
 }
 
 function handleClearKey(store: VenusStore, res: Response, user: UserAccount): void {
   store.clearUserStaffApiKey(user.id);
-  res.json({ config: store.getSafeStaffConfig(user.id) });
+  res.json({ config: store.getSafeStaffConfig(user.id) } satisfies StaffConfigResponse);
 }
 
 function handleResetPrompt(store: VenusStore, res: Response, user: UserAccount): void {
   const current = store.getStaffAiSettings(user.id);
   store.saveStaffAiSettings(user.id, current.config, store.getDefaultPrompt());
-  res.json({ config: store.getSafeStaffConfig(user.id) });
+  res.json({ config: store.getSafeStaffConfig(user.id) } satisfies StaffConfigResponse);
 }
 
 function findChatContextOr404(
@@ -102,19 +107,19 @@ function findChatContextOr404(
 function handleGetChat(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
   const patientId = String(req.params.patientId ?? 'r1');
   if (!store.getSafeStaffConfig(user.id).configured) {
-    res.status(403).json({ error: 'Veuillez d’abord configurer votre clé API.' });
+    res.status(403).json({ error: 'Veuillez dâ€™abord configurer votre clÃ© API.' });
     return;
   }
   if (patientId !== '__all__' && !store.findPatientContext(patientId)) {
     res.status(404).json({ error: 'Malade introuvable pour cette discussion.' });
     return;
   }
-  res.json({ messages: store.getUserStaffChats(user.id)[patientId] ?? [] });
+  res.json({ messages: store.getUserStaffChats(user.id)[patientId] ?? [] } satisfies StaffChatResponse);
 }
 
 function respondStaffError(res: Response, err: unknown, context: string, messages?: StaffChatMessage[]): void {
   if (err instanceof ProviderError) {
-    res.status(502).json({ error: err.publicMessage, ...(messages ? { messages } : {}) });
+    res.status(502).json({ error: err.publicMessage, ...(messages ? { messages } : {}) } satisfies ApiErrorResponse);
     return;
   }
   sendInternalError(res, err, context);
@@ -130,7 +135,7 @@ function validateChatTurnOrError(
   if (!body) return null;
   const patientId = String(req.params.patientId ?? 'r1');
   if (!store.getSafeStaffConfig(user.id).configured) {
-    res.status(403).json({ error: 'Veuillez d’abord configurer votre clé API.' });
+    res.status(403).json({ error: 'Veuillez dâ€™abord configurer votre clÃ© API.' });
     return null;
   }
   const ctx = findChatContextOr404(store, patientId, res);
@@ -138,11 +143,11 @@ function validateChatTurnOrError(
 
   const attachments = sanitizeAttachmentsInput(body.attachments);
   if (!attachments) {
-    res.status(400).json({ error: 'Format de pièce jointe invalide.' });
+    res.status(400).json({ error: 'Format de piÃ¨ce jointe invalide.' });
     return null;
   }
   const rawMsg = String(body.message ?? '').trim();
-  const text = rawMsg || (attachments.length > 0 ? 'Pièce(s) jointe(s) envoyée(s) pour analyse' : '');
+  const text = rawMsg || (attachments.length > 0 ? 'PiÃ¨ce(s) jointe(s) envoyÃ©e(s) pour analyse' : '');
   if (!text) {
     res.status(400).json({ error: 'Saisissez un message ou joignez un fichier.' });
     return null;
@@ -169,10 +174,10 @@ async function handleSendChat(store: VenusStore, req: AuthenticatedRequest, res:
       allServices: store.getServices()
     });
     const thread = store.ensureUserStaffChatThread(user.id, patientId);
-    thread.push({ id: randomUUID(), role: 'user', time: 'À l’instant', text, attachments });
+    thread.push({ id: randomUUID(), role: 'user', time: 'Ã€ lâ€™instant', text, attachments });
     thread.push(aiMsg);
     store.save();
-    res.json({ messages: thread });
+    res.json({ messages: thread } satisfies StaffChatResponse);
   } catch (err) {
     respondStaffError(res, err, 'staff-chat', priorHistory);
   }
@@ -197,14 +202,14 @@ function handleCopyToJournal(store: VenusStore, req: AuthenticatedRequest, res: 
 
   store.addClinicalUpdate(ctx.patient.id, {
     id: `cu-staff-${randomUUID().slice(0, 8)}`,
-    time: 'Aujourd’hui · Staff Médical (IA)',
+    time: 'Aujourdâ€™hui Â· Staff MÃ©dical (IA)',
     author: user.name,
     authorId: user.id,
     note: msg.text,
     noteHtml: formatStaffJournalHtml(msg.text),
     attachments: [] as AttachmentItem[]
   });
-  res.json({ serviceId: ctx.service.id, patientId: ctx.patient.id });
+  res.json({ serviceId: ctx.service.id, patientId: ctx.patient.id } satisfies StaffJournalCopyResponse);
 }
 
 export function createStaffRouter(store: VenusStore): Router {

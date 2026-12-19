@@ -4,6 +4,7 @@ import { createAuthRouter } from './routes/authRoutes.js';
 import { createPatientRouter } from './routes/patientRoutes.js';
 import { createStaffRouter } from './routes/staffRoutes.js';
 import { createWhatsAppRouter } from './routes/whatsappRoutes.js';
+import type { ApiErrorResponse } from '../shared/types.js';
 import { ApiError, sendInternalError } from './http.js';
 import { VenusStore } from './store.js';
 
@@ -21,11 +22,11 @@ function apiErrorMiddleware(err: unknown, req: Request, res: Response, next: Nex
   }
   const syntaxErr = err as { type?: string; status?: number };
   if (syntaxErr?.type === 'entity.parse.failed' || syntaxErr?.status === 400) {
-    res.status(400).json({ error: 'Corps JSON invalide.' });
+    res.status(400).json({ error: 'Corps JSON invalide.' } satisfies ApiErrorResponse);
     return;
   }
   if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
-    res.status(err.status).json({ error: err.publicMessage });
+    res.status(err.status).json({ error: err.publicMessage } satisfies ApiErrorResponse);
     return;
   }
   sendInternalError(res, err, 'api');

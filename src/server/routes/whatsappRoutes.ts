@@ -121,14 +121,14 @@ function handleConfirmWhatsApp(store: VenusStore, req: AuthenticatedRequest, res
     state.connected = true;
     state.waStep = 'ready';
   });
-  res.json(updated);
+  res.json(updated satisfies WhatsAppState);
 }
 
 function handleReopenChatSelection(store: VenusStore, res: Response): void {
   const wa = store.updateWhatsApp((state) => {
     if (state.connected) state.waStep = 'select_chats';
   });
-  res.json(wa);
+  res.json(wa satisfies WhatsAppState);
 }
 
 function handleDisconnectWhatsApp(store: VenusStore, res: Response): void {
@@ -136,7 +136,7 @@ function handleDisconnectWhatsApp(store: VenusStore, res: Response): void {
     state.connected = false;
     state.waStep = 'qr';
   });
-  res.json(wa);
+  res.json(wa satisfies WhatsAppState);
 }
 
 function handleSimulateWhatsApp(store: VenusStore, res: Response): void {

@@ -11,10 +11,9 @@ import type {
   LabMutationResponse,
   OkResponse,
   PatientMutationResponse,
-  PatientRecord,
-  PatientStatus,
-  ServiceDef,
-  UserAccount
+  PatientStatusResponse,
+  UserAccount,
+  WorkspaceSnapshot
 } from '../../shared/types.js';
 import {
   formatCurrentTimestamp,
@@ -40,7 +39,7 @@ function findPatientOr404(store: VenusStore, req: AuthenticatedRequest, res: Res
 }
 
 function handleGetWorkspace(store: VenusStore, res: Response, user: UserAccount): void {
-  res.json(store.buildWorkspaceSnapshot(user));
+  res.json(store.buildWorkspaceSnapshot(user) satisfies WorkspaceSnapshot);
 }
 
 function handleCreatePatient(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
@@ -82,7 +81,11 @@ function handleSetStatus(store: VenusStore, req: AuthenticatedRequest, res: Resp
     return;
   }
   const patient = store.setPatientStatus(String(req.params.id ?? ''), status);
-  res.json({ patient });
+  if (!patient) {
+    res.status(404).json({ error: 'Malade introuvable.' });
+    return;
+  }
+  res.json({ patient } satisfies PatientStatusResponse);
 }
 
 function handleTransferPatient(store: VenusStore, req: AuthenticatedRequest, res: Response, user: UserAccount): void {
