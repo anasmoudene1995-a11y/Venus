@@ -19,7 +19,6 @@ import {
   parseNumericLabMap,
   readBodyRecordOr400,
   requireAuth,
-  resolveAge,
   withAuth,
   type AuthenticatedRequest
 } from '../http.js';
@@ -47,7 +46,7 @@ function buildPatientFromWhatsAppItem(
   const last = normalizeText(body.newLastName ?? item.newLastName).toUpperCase();
   const first = normalizeText(body.newFirstName ?? item.newFirstName);
   if (!last || !first) {
-    return { error: 'Veuillez renseigner le nom et le prénom du nouveau malade.' };
+    return { error: 'Veuillez renseigner le nom et le prÃ©nom du nouveau malade.' };
   }
   const srv = store.findServiceById(normalizeText(body.newServiceId ?? item.newServiceId));
   if (!srv) {
@@ -106,11 +105,11 @@ function handleConfirmWhatsApp(store: VenusStore, req: AuthenticatedRequest, res
   if (Array.isArray(body.selectedIds)) {
     const selected = new Set(body.selectedIds.map(String));
     if (!wa.discussions.some((d) => selected.has(d.id))) {
-      res.status(400).json({ error: 'Sélectionnez au moins une discussion fournisseur de bilans.' });
+      res.status(400).json({ error: 'SÃ©lectionnez au moins une discussion fournisseur de bilans.' });
       return;
     }
   } else if (!wa.discussions.some((d) => d.checked)) {
-    res.status(400).json({ error: 'Sélectionnez au moins une discussion fournisseur de bilans.' });
+    res.status(400).json({ error: 'SÃ©lectionnez au moins une discussion fournisseur de bilans.' });
     return;
   }
   const updated = store.updateWhatsApp((state) => {
@@ -146,9 +145,9 @@ function handleSimulateWhatsApp(store: VenusStore, res: Response): void {
     id: `wa-sim-${randomUUID().slice(0, 8)}`,
     fileType: 'PDF',
     filename: `Bilan_Moreau_Controle_${queueSize + 1}.pdf`,
-    sender: 'Discussion VENUS (+212 6 00 •• •• 88)',
-    caption: 'Contrôle iono + NFS Box 1 USI',
-    receivedAt: 'À l’instant',
+    sender: 'Discussion VENUS (+212 6 00 â€¢â€¢ â€¢â€¢ 88)',
+    caption: 'ContrÃ´le iono + NFS Box 1 USI',
+    receivedAt: 'Ã€ lâ€™instant',
     sampledLabel: formatCurrentTimestamp(),
     detectedName: 'MOREAU Claire',
     matchedServiceId: 'usi',
@@ -178,13 +177,13 @@ function handleValidateQueueItem(store: VenusStore, req: AuthenticatedRequest, r
   const wa = store.getWhatsAppState();
   const item = wa.queue.find((q) => q.id === queueId);
   if (!item) {
-    res.status(404).json({ error: 'Élément introuvable dans la file WhatsApp.' });
+    res.status(404).json({ error: 'Ã‰lÃ©ment introuvable dans la file WhatsApp.' });
     return;
   }
 
   const valuesObj = parseWhatsAppValues(Array.isArray(body.values) ? body.values : item.values);
   if (Object.keys(valuesObj).length === 0) {
-    res.status(400).json({ error: 'Le bilan doit contenir au moins une valeur biologique numérique valide.' });
+    res.status(400).json({ error: 'Le bilan doit contenir au moins une valeur biologique numÃ©rique valide.' });
     return;
   }
   const createNewMode = typeof body.createNewMode === 'boolean' ? body.createNewMode : item.createNewMode;
@@ -203,14 +202,14 @@ function handleValidateQueueItem(store: VenusStore, req: AuthenticatedRequest, r
   } else {
     const ctx = store.findPatientContext(String(body.matchedPatientId ?? item.matchedPatientId));
     if (!ctx) {
-      res.status(400).json({ error: 'Sélectionnez un malade existant ou créez un nouveau malade.' });
+      res.status(400).json({ error: 'SÃ©lectionnez un malade existant ou crÃ©ez un nouveau malade.' });
       return;
     }
     const critAlert = criticalAlertFromValues(valuesObj);
     outcome = store.commitWhatsAppValidation(queueId, () => {
       ctx.patient.labs.push(buildWhatsAppLab(item, valuesObj));
-      ctx.patient.time = 'À l’instant';
-      ctx.patient.updateNote = `Nouveau bilan ${item.fileType} validé depuis WhatsApp.`;
+      ctx.patient.time = 'Ã€ lâ€™instant';
+      ctx.patient.updateNote = `Nouveau bilan ${item.fileType} validÃ© depuis WhatsApp.`;
       if (critAlert) {
         ctx.patient.alert = critAlert;
         ctx.patient.status = 'critique';
@@ -220,7 +219,7 @@ function handleValidateQueueItem(store: VenusStore, req: AuthenticatedRequest, r
   }
 
   if (!outcome) {
-    res.status(400).json({ error: 'Élément introuvable dans la file WhatsApp.' });
+    res.status(400).json({ error: 'Ã‰lÃ©ment introuvable dans la file WhatsApp.' });
     return;
   }
   res.json({
@@ -234,7 +233,7 @@ function handleDeleteQueueItem(store: VenusStore, req: AuthenticatedRequest, res
   const queueId = String(req.params.id ?? '');
   const exists = store.getWhatsAppState().queue.some((q) => q.id === queueId);
   if (!exists) {
-    res.status(404).json({ error: 'Élément introuvable dans la file WhatsApp.' });
+    res.status(404).json({ error: 'Ã‰lÃ©ment introuvable dans la file WhatsApp.' });
     return;
   }
   const wa = store.updateWhatsApp((state) => {
