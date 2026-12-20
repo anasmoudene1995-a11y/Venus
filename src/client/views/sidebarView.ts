@@ -22,17 +22,18 @@ function isServiceSelected(serviceId: string): boolean {
 
 function renderCollapsedServiceIcon(srv: ServiceDef): string {
   const active = isServiceSelected(srv.id);
+  const empty = srv.patients.length === 0;
   return `
     <button
       type="button"
       data-action="open-service"
       data-service-id="${escapeHtml(srv.id)}"
-      title="${escapeHtml(srv.name)} (${srv.patients.length})"
-      class="relative w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer border transition-colors hover:bg-white/10 shrink-0"
+      title="${escapeHtml(srv.name)} (${srv.patients.length}/${srv.rooms.length})"
+      class="relative w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer border transition-colors hover:bg-white/10 shrink-0 ${empty ? 'opacity-60' : ''}"
       style="background-color: ${active ? 'var(--sidebar-surface)' : 'transparent'}; border-color: ${active ? 'var(--sidebar-border)' : 'transparent'};"
     >
       ${serviceIcon(srv.id)}
-      <span class="absolute -top-1 -right-1 tabular-nums rounded-full px-1 text-[10px] font-bold leading-4" style="background-color: var(--badge-bg); color: var(--badge-text);">${srv.patients.length}</span>
+      <span class="absolute -top-1 -right-1 tabular-nums rounded-full px-1 text-[9px] font-bold leading-4" style="background-color: var(--badge-bg); color: var(--badge-text);">${srv.patients.length}/${srv.rooms.length}</span>
     </button>
   `;
 }
@@ -91,12 +92,13 @@ function renderCollapsedSidebar(): string {
 
 function renderServiceNavItem(srv: ServiceDef): string {
   const active = isServiceSelected(srv.id);
+  const empty = srv.patients.length === 0;
   return `
     <button
       type="button"
       data-action="open-service"
       data-service-id="${escapeHtml(srv.id)}"
-      class="w-full rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+      class="w-full rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${empty ? 'opacity-65' : ''}"
       style="background-color: ${active ? 'var(--sidebar-surface)' : 'transparent'}; border: 1px solid ${active ? 'var(--sidebar-border)' : 'transparent'};"
     >
       <span class="flex items-center gap-2 min-w-0">
@@ -106,13 +108,15 @@ function renderServiceNavItem(srv: ServiceDef): string {
           ${srv.showSubtitle ? `<span class="block text-[11px] leading-tight opacity-75 truncate">${escapeHtml(srv.subtitle)}</span>` : ''}
         </span>
       </span>
-      <span class="tabular-nums rounded-full px-1.5 py-0.5 text-[11px] font-semibold shrink-0" style="background-color: var(--badge-bg); color: var(--badge-text);">${srv.patients.length}</span>
+      <span class="tabular-nums rounded-full px-1.5 py-0.5 text-[11px] font-semibold shrink-0" style="background-color: var(--badge-bg); color: var(--badge-text);">${srv.patients.length}/${srv.rooms.length}</span>
     </button>
   `;
 }
 
 function renderSidebarViewFooter(): string {
   const user = clientState.auth.currentUser;
+  const theme = clientState.ui.theme;
+  const isDark = theme === 'dark';
   return `
     <div class="px-3 py-2 border-t space-y-1.5 text-xs" style="border-color: var(--sidebar-border);">
       <div class="min-w-0">
@@ -120,8 +124,9 @@ function renderSidebarViewFooter(): string {
         <div class="opacity-75 truncate">${escapeHtml(user?.role || 'Anesthésiste-Réanimateur')}</div>
       </div>
       <div class="grid grid-cols-2 gap-1.5">
-        <button type="button" data-action="lock-session" title="Revenir à l'écran d'ouverture en gardant la session active" class="rounded-md px-2 py-1.5 text-xs font-medium border cursor-pointer hover:opacity-90" style="background-color: var(--sidebar-surface); border-color: var(--sidebar-border); color: var(--sidebar-text);">
-          Fermer
+        <button type="button" data-action="toggle-theme" title="${isDark ? 'Passer en mode jour' : 'Passer en mode nuit'}" class="rounded-md px-2 py-1.5 text-xs font-medium border cursor-pointer hover:opacity-90 inline-flex items-center justify-center gap-1.5" style="background-color: var(--sidebar-surface); border-color: var(--sidebar-border); color: var(--sidebar-text);">
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">${isDark ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.2 4.2l1.8 1.8M18 18l1.8 1.8M2 12h2.5M19.5 12H22M4.2 19.8 6 18M18 6l1.8-1.8"/>' : '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 1 0 9.8 9.8Z"/>'}</svg>
+          <span>${isDark ? 'Mode jour' : 'Mode nuit'}</span>
         </button>
         <button type="button" data-action="logout" title="Se déconnecter (identifiant et mot de passe requis au prochain accès)" class="rounded-md px-2 py-1.5 text-xs font-medium border cursor-pointer hover:opacity-90" style="background-color: rgba(127, 29, 29, 0.35); border-color: rgba(254, 202, 202, 0.35); color: #FEE2E2;">
           Déconnexion
@@ -160,7 +165,8 @@ export function renderSidebarView(): string {
       <div class="px-3 pt-2.5 pb-1.5">
         <div class="relative">
           <svg class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 opacity-70" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
-          <input id="search-input" type="text" value="${escapeHtml(nav.searchQuery)}" placeholder="Rechercher un malade…" class="w-full rounded-lg pl-8 pr-2.5 py-1.5 text-xs outline-none border" style="background-color: var(--sidebar-surface); border-color: var(--sidebar-border); color: var(--sidebar-text);" />
+          <input id="search-input" type="text" value="${escapeHtml(nav.searchQuery)}" placeholder="Rechercher un malade…" class="w-full rounded-lg pl-8 pr-12 py-1.5 text-xs outline-none border" style="background-color: var(--sidebar-surface); border-color: var(--sidebar-border); color: var(--sidebar-text);" />
+          <span class="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-[10px] font-semibold opacity-70 border" style="border-color: var(--sidebar-border); color: var(--sidebar-text);">Ctrl K</span>
         </div>
       </div>
 

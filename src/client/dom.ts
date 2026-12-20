@@ -53,9 +53,9 @@ export function setSelectOptions(
 }
 
 export function statusDotHtml(status: PatientStatus): string {
-  if (status === 'critique') return '<span class="w-2 h-2 rounded-full bg-red-500 shrink-0"></span>';
+  if (status === 'critique') return '<span class="w-2 h-2 rounded-full shrink-0" style="background-color:#C93B3B;"></span>';
   if (status === 'vigilance') return '<span class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>';
-  return '<span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>';
+  return '<span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>';
 }
 
 export function statusLabel(status: PatientStatus): string {
@@ -65,14 +65,14 @@ export function statusLabel(status: PatientStatus): string {
 }
 
 export function statusPillClasses(status: PatientStatus): string {
-  if (status === 'critique') return 'bg-red-600/12 text-red-700 border-red-600/25';
+  if (status === 'critique') return 'bg-[#C93B3B]/12 text-[#A12F2F] border-[#C93B3B]/25';
   if (status === 'vigilance') return 'bg-amber-500/15 text-amber-800 border-amber-500/30';
-  return 'bg-emerald-600/12 text-emerald-800 border-emerald-600/25';
+  return 'bg-emerald-700/10 text-emerald-800 border-emerald-700/20';
 }
 
 export function flagBadgeHtml(flag: LabFlag): string {
   if (flag === 'critical_high' || flag === 'critical_low') {
-    return `<span class="rounded px-1.5 py-0.5 text-xs font-bold bg-red-600 text-white">${flag === 'critical_high' ? 'CRITIQUE ↑↑' : 'CRITIQUE ↓↓'}</span>`;
+    return `<span class="rounded px-1.5 py-0.5 text-xs font-bold text-white" style="background-color:#C93B3B;">${flag === 'critical_high' ? 'CRITIQUE ↑↑' : 'CRITIQUE ↓↓'}</span>`;
   }
   if (flag === 'high' || flag === 'low') {
     return `<span class="rounded px-1.5 py-0.5 text-xs font-semibold bg-amber-500/20 text-amber-900">${flag === 'high' ? 'Haut ↑' : 'Bas ↓'}</span>`;

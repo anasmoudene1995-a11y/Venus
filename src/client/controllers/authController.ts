@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { readFieldChecked, readFieldValue } from '../dom.js';
-import { clientState, resetClientState, type ActionHandler } from '../state.js';
+import { applyTheme, clientState, resetClientState, saveTheme, type ActionHandler } from '../state.js';
 import { refreshWorkspace, renderApp, showToast } from './renderController.js';
 
 async function handleLockOrLogout(isLock: boolean): Promise<void> {
@@ -39,7 +39,13 @@ export const authActions: Record<string, ActionHandler> = {
     renderApp();
   },
   'lock-session': () => handleLockOrLogout(true),
-  logout: () => handleLockOrLogout(false)
+  logout: () => handleLockOrLogout(false),
+  'toggle-theme': () => {
+    clientState.ui.theme = clientState.ui.theme === 'dark' ? 'light' : 'dark';
+    saveTheme();
+    applyTheme();
+    renderApp();
+  }
 };
 
 export const authChangeHandlers: Record<string, (target: HTMLElement) => Promise<void> | void> = {

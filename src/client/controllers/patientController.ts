@@ -7,7 +7,9 @@ import { execRichCommand, saveEditorSelection } from '../richEditor.js';
 import {
   clientState,
   getCurrentPatientContext,
+  markPatientRecentlyConsulted,
   parseModalKind,
+  saveHomeTodos,
   type ActionHandler,
   type PatientTab
 } from '../state.js';
@@ -86,6 +88,7 @@ export const patientActions: Record<string, ActionHandler> = {
     clientState.clinical.editingUpdateId = null;
     clientState.clinical.selectedNoteAuthor = '';
     clientState.clinical.noteAuthorError = '';
+    if (target.dataset.patientId) markPatientRecentlyConsulted(target.dataset.patientId);
     renderApp();
   },
   'open-modal': (target) => {
@@ -101,6 +104,9 @@ export const patientActions: Record<string, ActionHandler> = {
     renderModalRoot();
   },
   'close-modal': () => {
+    const prev = clientState.clinical.previewAttachment;
+    if (prev?.dataUrl?.startsWith('blob:')) URL.revokeObjectURL(prev.dataUrl);
+    clientState.clinical.previewAttachment = null;
     clientState.ui.modal = null;
     clientState.nav.newPatientPrefill = null;
     renderModalRoot();
@@ -112,6 +118,7 @@ export const patientActions: Record<string, ActionHandler> = {
       clientState.nav.selectedServiceId = target.dataset.serviceId ?? 'reanimation';
       clientState.nav.selectedPatientId = target.dataset.patientId ?? 'r1';
       clientState.nav.activeTab = 'labs';
+      if (target.dataset.patientId) markPatientRecentlyConsulted(target.dataset.patientId);
       renderApp();
     } else if (tType === 'whatsapp') {
       clientState.nav.view = 'whatsapp';
@@ -129,6 +136,22 @@ export const patientActions: Record<string, ActionHandler> = {
   'restore-alerts': async () => {
     await api.restoreAlerts();
     await refreshWorkspace();
+    renderApp();
+  },
+  'todo-toggle': (target) => {
+    const id = target.dataset.todoId;
+    if (!id) return;
+    const todo = clientState.home.todos.find((t) => t.id === id);
+    if (!todo) return;
+    todo.done = !todo.done;
+    saveHomeTodos();
+    renderApp();
+  },
+  'todo-delete': (target) => {
+    const id = target.dataset.todoId;
+    if (!id) return;
+    clientState.home.todos = clientState.home.todos.filter((t) => t.id !== id);
+    saveHomeTodos();
     renderApp();
   },
   'set-status': async (target) => {
@@ -339,6 +362,7 @@ export async function handleNewPatientSubmit(): Promise<void> {
   clientState.nav.selectedServiceId = res.serviceId;
   clientState.nav.selectedPatientId = res.patient.id;
   clientState.nav.activeTab = res.patient.labs.length > 0 ? 'labs' : 'updates';
+  markPatientRecentlyConsulted(res.patient.id);
   if (sourceMsgId && res.patient.labs.length > 0) {
     showToast(`Dossier créé : ${res.patient.name} · bilan biologique importé automatiquement !`);
   } else if (sourceMsgId) {
@@ -346,6 +370,26 @@ export async function handleNewPatientSubmit(): Promise<void> {
   } else {
     showToast(`Dossier créé : ${res.patient.name}`);
   }
+}
+
+export async function handleHomeTodoSubmit(): Promise<void> {
+  const text = readFieldValue('home-todo-input').trim();
+  if (!text) return;
+  const select = typeof document !== 'undefined' ? document.getElementById('home-todo-patient') as HTMLSelectElement | null : null;
+  const patientId = select?.value?.trim() || '';
+  const selectedOption = select?.selectedOptions?.[0];
+  const serviceId = selectedOption?.dataset.serviceId || '';
+  const patientLabel = selectedOption?.dataset.label || selectedOption?.textContent?.trim() || '';
+  clientState.home.todos.unshift({
+    id: `todo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    text,
+    done: false,
+    createdAt: Date.now(),
+    ...(patientId ? { patientId, serviceId, patientLabel } : {})
+  });
+  clientState.home.todos = clientState.home.todos.slice(0, 30);
+  saveHomeTodos();
+  renderApp();
 }
 
 export async function handleNewAlertSubmit(): Promise<void> {

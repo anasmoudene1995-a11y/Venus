@@ -112,6 +112,22 @@ export interface UiFeedbackState {
   modal: ModalKind;
   toastMessage: string;
   toastActionHtml: string;
+  theme: 'light' | 'dark';
+}
+
+export interface HomeTodoItem {
+  id: string;
+  text: string;
+  done: boolean;
+  createdAt: number;
+  patientId?: string;
+  serviceId?: string;
+  patientLabel?: string;
+}
+
+export interface HomeViewState {
+  todos: HomeTodoItem[];
+  recentPatientIds: string[];
 }
 
 export interface ClientState {
@@ -122,9 +138,85 @@ export interface ClientState {
   staff: StaffViewState;
   clinical: ClinicalEditorState;
   ui: UiFeedbackState;
+  home: HomeViewState;
 }
 
 const baseAi = defaultStaffAiConfig();
+
+const HOME_TODOS_KEY = 'venus.home.todos';
+const HOME_RECENT_KEY = 'venus.home.recentPatients';
+const THEME_KEY = 'venus.theme';
+
+function loadTheme(): 'light' | 'dark' {
+  if (typeof localStorage === 'undefined') return 'light';
+  try {
+    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+export function saveTheme(): void {
+  if (typeof localStorage === 'undefined') return;
+  try { localStorage.setItem(THEME_KEY, clientState.ui.theme); } catch { /* ignore */ }
+}
+
+export function applyTheme(): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.dataset.theme = clientState.ui.theme;
+}
+
+function loadHomeTodos(): HomeTodoItem[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(HOME_TODOS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((t): t is HomeTodoItem => Boolean(t && typeof t === 'object' && typeof (t as any).id === 'string' && typeof (t as any).text === 'string'))
+      .map((t) => ({
+        id: t.id,
+        text: t.text,
+        done: Boolean((t as any).done),
+        createdAt: Number((t as any).createdAt) || Date.now(),
+        ...(typeof (t as any).patientId === 'string' && (t as any).patientId ? { patientId: (t as any).patientId } : {}),
+        ...(typeof (t as any).serviceId === 'string' && (t as any).serviceId ? { serviceId: (t as any).serviceId } : {}),
+        ...(typeof (t as any).patientLabel === 'string' && (t as any).patientLabel ? { patientLabel: (t as any).patientLabel } : {})
+      }))
+      .slice(0, 30);
+  } catch {
+    return [];
+  }
+}
+
+function loadRecentPatientIds(): string[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(HOME_RECENT_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string').slice(0, 10) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveHomeTodos(): void {
+  if (typeof localStorage === 'undefined') return;
+  try { localStorage.setItem(HOME_TODOS_KEY, JSON.stringify(clientState.home.todos.slice(0, 30))); } catch { /* ignore */ }
+}
+
+export function saveRecentPatientIds(): void {
+  if (typeof localStorage === 'undefined') return;
+  try { localStorage.setItem(HOME_RECENT_KEY, JSON.stringify(clientState.home.recentPatientIds.slice(0, 10))); } catch { /* ignore */ }
+}
+
+export function markPatientRecentlyConsulted(patientId: string): void {
+  const next = [patientId, ...clientState.home.recentPatientIds.filter((id) => id !== patientId)].slice(0, 10);
+  clientState.home.recentPatientIds = next;
+  saveRecentPatientIds();
+}
 
 export function createInitialClientState(): ClientState {
   return {
@@ -203,7 +295,12 @@ export function createInitialClientState(): ClientState {
     ui: {
       modal: null,
       toastMessage: '',
-      toastActionHtml: ''
+      toastActionHtml: '',
+      theme: loadTheme()
+    },
+    home: {
+      todos: loadHomeTodos(),
+      recentPatientIds: loadRecentPatientIds()
     }
   };
 }

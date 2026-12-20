@@ -193,15 +193,21 @@ function renderStaffPromptModal(): string {
 function renderPreviewAttachmentModal(): string {
   const att = clientState.clinical.previewAttachment;
   if (!att) return '';
+  const isImage = att.mime.startsWith('image/') && Boolean(att.dataUrl);
+  const isPdf = (att.kind === 'PDF' || att.mime === 'application/pdf') && Boolean(att.dataUrl);
   return `
     <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4" data-action="backdrop-close">
-      <div class="w-full max-w-3xl rounded-2xl border shadow-2xl p-5 space-y-3" style="background-color: var(--card-bg); border-color: var(--card-border);">
+      <div class="w-full max-w-4xl rounded-2xl border shadow-2xl p-5 space-y-3" style="background-color: var(--card-bg); border-color: var(--card-border);">
         <div class="flex items-center justify-between gap-2">
-          <div><span class="rounded-md px-2 py-0.5 text-[11px] font-bold mr-2" style="background-color: #3C5C37; color: #F4EFE6;">${escapeHtml(att.kind)}</span><span class="text-sm font-bold">${escapeHtml(att.name)}</span></div>
-          <button type="button" data-action="close-modal" class="rounded-lg border px-3 py-1 text-xs font-semibold cursor-pointer" style="border-color: var(--card-border);">Fermer</button>
+          <div class="min-w-0"><span class="rounded-md px-2 py-0.5 text-[11px] font-bold mr-2" style="background-color: #3C5C37; color: #F4EFE6;">${escapeHtml(att.kind)}</span><span class="text-sm font-bold truncate">${escapeHtml(att.name)}</span></div>
+          <button type="button" data-action="close-modal" class="rounded-lg border px-3 py-1 text-xs font-semibold cursor-pointer shrink-0" style="border-color: var(--card-border);">Fermer</button>
         </div>
-        <div class="rounded-xl border p-3 flex items-center justify-center max-h-[75vh] overflow-auto" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
-          ${att.mime.startsWith('image/') && att.dataUrl ? `<img src="${escapeHtml(att.dataUrl)}" alt="${escapeHtml(att.name)}" class="max-w-full max-h-[68vh] rounded-lg" />` : `<div class="p-8 text-center text-xs"><div class="font-bold text-sm">Document PDF joint</div><div>${escapeHtml(att.name)}</div></div>`}
+        <div class="rounded-xl border p-2 flex items-center justify-center max-h-[78vh] overflow-auto" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+          ${isImage
+            ? `<img src="${escapeHtml(att.dataUrl)}" alt="${escapeHtml(att.name)}" class="max-w-full max-h-[72vh] rounded-lg" />`
+            : isPdf
+              ? `<div id="venus-pdf-viewer" data-pdf-src="${escapeHtml(att.dataUrl)}" class="w-full h-[72vh] overflow-auto rounded-lg bg-white p-2 text-xs" style="color: var(--ink-muted);">Chargement du PDF…</div>`
+              : `<div class="p-8 text-center text-xs"><div class="font-bold text-sm">Document joint</div><div>${escapeHtml(att.name)}</div></div>`}
         </div>
       </div>
     </div>

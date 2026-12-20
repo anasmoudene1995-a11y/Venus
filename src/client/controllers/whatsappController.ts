@@ -137,6 +137,55 @@ export const whatsappActions: Record<string, ActionHandler> = {
       // Keep cached state visible if polling fails.
     }
   },
+  'open-whatsapp-item': async (target) => {
+    const queueId = target.dataset.queueId ?? null;
+    clientState.nav.view = 'whatsapp';
+    clientState.whatsapp.selectedQueueId = queueId;
+    renderApp();
+    try {
+      const wa = await api.getWhatsAppState();
+      clientState.whatsapp.data = wa;
+      if (queueId && wa.queue.some((q) => q.id === queueId)) {
+        clientState.whatsapp.selectedQueueId = queueId;
+      }
+      if (wa.waStep === 'ready') {
+        await loadWhatsAppHistory();
+      }
+      renderApp();
+      if (wa.waStep === 'qr' && (wa.bridgeStatus === 'connecting' || wa.bridgeStatus === 'qr')) {
+        startWhatsAppPolling();
+      }
+    } catch {
+      // Keep cached state visible if polling fails.
+    }
+  },
+  'wa-preview-media': async (target) => {
+    const msgId = target.dataset.msgId;
+    const msg = clientState.whatsapp.history.find((m) => m.id === msgId);
+    if (!msg) return;
+    const mediaHref = `/api/whatsapp/media/${encodeURIComponent(msg.id)}`;
+    try {
+      const res = await fetch(mediaHref, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('media_fetch_failed');
+      const rawBlob = await res.blob();
+      const mime = rawBlob.type && rawBlob.type !== 'application/octet-stream'
+        ? rawBlob.type
+        : (msg.fileType === 'PDF' ? 'application/pdf' : 'image/jpeg');
+      const blob = new Blob([rawBlob], { type: mime });
+      const dataUrl = URL.createObjectURL(blob);
+      clientState.clinical.previewAttachment = {
+        id: msg.id,
+        name: msg.filename || (msg.fileType === 'PDF' ? 'Document PDF' : 'Image'),
+        kind: msg.fileType === 'PDF' ? 'PDF' : 'IMG',
+        mime,
+        dataUrl
+      };
+      clientState.ui.modal = 'preview_attachment';
+      renderApp();
+    } catch {
+      showToast('Impossible d’ouvrir le document dans Venus.');
+    }
+  },
   'wa-extract-msg': async (target) => {
     const msgId = target.dataset.msgId;
     if (!msgId) return;
@@ -190,7 +239,7 @@ export const whatsappActions: Record<string, ActionHandler> = {
     clientState.whatsapp.data = await api.confirmWhatsApp(selectedIds);
     await loadWhatsAppHistory();
     renderApp();
-    showToast(`WhatsApp connecté · ${selectedIds.length} discussion(s) surveillée(s) · ${clientState.whatsapp.history.length} message(s) importé(s).`);
+    showToast(`WhatsApp connecté · ${clientState.whatsapp.history.length} message(s) importé(s).`);
   },
   'wa-reopen-chats': async () => {
     clientState.whatsapp.data = await api.reopenWhatsAppChatSelection();

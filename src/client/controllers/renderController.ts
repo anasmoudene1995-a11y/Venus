@@ -1,5 +1,6 @@
 import { api } from '../api.js';
 import { escapeHtml, mountHtml } from '../dom.js';
+import { mountPdfViewerIfNeeded } from '../pdfViewer.js';
 import { clientState, getCurrentPatientContext, resetClientState } from '../state.js';
 import { renderHomeView } from '../views/homeView.js';
 import { renderLoginView } from '../views/loginView.js';
@@ -17,6 +18,7 @@ export function renderModalRoot(): void {
   const root = document.getElementById('modal-root');
   if (!root) return;
   mountHtml(root, renderModalsView());
+  void mountPdfViewerIfNeeded();
 }
 
 function renderMainContent(): string {

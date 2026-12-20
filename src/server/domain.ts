@@ -63,13 +63,7 @@ export function buildNewPatientRecord(input: NewPatientInput, service: ServiceDe
     time: 'À l’instant',
     updateNote: 'Admission dans le service.',
     labs: [],
-    clinicalUpdates: [{
-      id: `cu-${randomUUID().slice(0, 8)}`,
-      time: 'Aujourd’hui · Admission',
-      author: authorName,
-      note: `Admission ${service.name} · ${input.bed}.`,
-      attachments: []
-    }],
+    clinicalUpdates: [],
     imaging: []
   };
 }
@@ -105,13 +99,7 @@ export function buildWhatsAppPatientRecord(
     time: 'À l’instant',
     updateNote: `Dossier créé et bilan ${item.fileType} validé depuis WhatsApp.`,
     labs: [buildWhatsAppLab(item, values)],
-    clinicalUpdates: [{
-      id: `cu-${randomUUID().slice(0, 8)}`,
-      time: 'Aujourd’hui · À l’instant',
-      author: authorName,
-      note: `Admission ${service.name} · ${input.bed}.`,
-      attachments: []
-    }],
+    clinicalUpdates: [],
     imaging: []
   };
 }

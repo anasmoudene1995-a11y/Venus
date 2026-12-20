@@ -3,6 +3,7 @@ import { authActions, authChangeHandlers, handleLoginSubmit, handleRegisterSubmi
 import {
   handleDischargeSubmit,
   handleEditorInput,
+  handleHomeTodoSubmit,
   handleJournalComposerSubmit,
   handleNewAlertSubmit,
   handleNewImagingSubmit,
@@ -35,7 +36,7 @@ import {
   whatsappChangeHandlers
 } from './controllers/whatsappController.js';
 import { handleRichToolbarMouseDown, saveEditorSelection } from './richEditor.js';
-import { clientState, type ActionHandler } from './state.js';
+import { applyTheme, clientState, type ActionHandler } from './state.js';
 
 export const ACTION_HANDLERS: Record<string, ActionHandler> = {
   ...authActions,
@@ -56,7 +57,8 @@ const FORM_HANDLERS: Record<string, () => Promise<void>> = {
   'modal-new-lab-form': handleNewLabSubmit,
   'modal-transfer-form': handleTransferSubmit,
   'modal-discharge-form': handleDischargeSubmit,
-  'modal-new-imaging-form': handleNewImagingSubmit
+  'modal-new-imaging-form': handleNewImagingSubmit,
+  'home-todo-form': handleHomeTodoSubmit
 };
 
 const CHANGE_HANDLERS: Record<string, (target: HTMLElement) => Promise<void> | void> = {
@@ -171,6 +173,21 @@ function handleSelectionEvent(event: Event): void {
   }
 }
 
+function handleKeydown(event: KeyboardEvent): void {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    if (clientState.nav.sidebarCollapsed) {
+      clientState.nav.sidebarCollapsed = false;
+      renderApp();
+    }
+    const input = document.getElementById('search-input');
+    if (input instanceof HTMLInputElement) {
+      input.focus();
+      input.select();
+    }
+  }
+}
+
 export function registerDomListeners(doc: Document): void {
   doc.addEventListener('mousedown', handleMouseDown);
   doc.addEventListener('click', handleClick);
@@ -179,10 +196,12 @@ export function registerDomListeners(doc: Document): void {
   doc.addEventListener('mouseup', handleSelectionEvent);
   doc.addEventListener('change', handleChange);
   doc.addEventListener('submit', handleSubmit);
+  doc.addEventListener('keydown', handleKeydown as EventListener);
 }
 
 /** Called explicitly by the browser entrypoint in index.html — no side effects on import. */
 export function initClientApp(): void {
+  applyTheme();
   registerDomListeners(document);
   void bootstrap();
 }

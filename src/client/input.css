@@ -14,17 +14,29 @@
   --card-bg: #FCF9F3;
   --card-subtle: #EDE5D6;
   --card-border: #E4DAC9;
-  --ink: #1C1A17;
+  --ink: #1E2421;
   --ink-muted: #6E675C;
-  --accent: #24211D;
+  --accent: #1E2421;
   --accent-soft: #EDE5D6;
   --accent-ink: #3D3830;
 
-  --swatch-ink: #1C1A17;
+  --swatch-ink: #1E2421;
   --swatch-olive: #3C5C37;
-  --swatch-red: #B91C1C;
+  --swatch-red: #C93B3B;
   --swatch-blue: #1D4ED8;
   --swatch-amber: #B45309;
+}
+
+:root[data-theme="dark"] {
+  --canvas-bg: #1A1F1C;
+  --card-bg: #232926;
+  --card-subtle: #2A312D;
+  --card-border: #3A433E;
+  --ink: #ECE8E1;
+  --ink-muted: #A8A39A;
+  --accent: #ECE8E1;
+  --accent-soft: #2A312D;
+  --accent-ink: #ECE8E1;
 }
 
 body {
