@@ -35,14 +35,14 @@ function renderFormModal(spec: FormModalSpec): string {
             <h3 class="text-base font-bold">${spec.title}</h3>
             ${spec.subtitle ? `<p class="text-xs" style="color: var(--ink-muted);">${spec.subtitle}</p>` : ''}
           </div>
-          <button type="button" data-action="close-modal" class="text-xs font-semibold hover:underline cursor-pointer">Fermer</button>
+          <button type="button" data-action="close-modal" aria-label="Fermer" title="Fermer" class="w-8 h-8 rounded-lg border flex items-center justify-center text-base leading-none cursor-pointer hover:bg-black/5 transition-colors shrink-0" style="border-color: var(--card-border); color: var(--ink-muted);">×</button>
         </div>
         ${spec.bodyHtml}
         <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t" style="border-color: var(--card-border);">
           <div>${spec.leftFooterHtml ?? ''}</div>
           <div class="flex gap-2">
             <button type="button" data-action="close-modal" class="rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer" style="border-color: var(--card-border);">Annuler</button>
-            <button type="submit" class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer ${submitCls}" style="${submitStyle}">${spec.submitLabel}</button>
+            <button type="submit" class="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90 ${submitCls}" style="${submitStyle}">${spec.submitLabel}</button>
           </div>
         </div>
       </form>
@@ -55,21 +55,42 @@ function renderNewPatientModal(): string {
   const defaultSrv = services.find((s) => s.id === clientState.nav.newPatientDefaultServiceId) ?? services[0];
   if (!defaultSrv) return '';
   const prefill = clientState.nav.newPatientPrefill;
+  const occupied = new Set(defaultSrv.patients.map((p) => p.bed));
+  const firstFree = defaultSrv.rooms.find((r) => !occupied.has(r)) ?? defaultSrv.rooms[0] ?? '';
+  const roomOptions = defaultSrv.rooms.map((r) => {
+    const isOcc = occupied.has(r);
+    return `<option value="${escapeHtml(r)}" ${isOcc ? 'disabled' : ''} ${r === firstFree ? 'selected' : ''}>${escapeHtml(r)}${isOcc ? ' (Occupé)' : ''}</option>`;
+  }).join('');
 
   return renderFormModal({
     formId: 'modal-new-patient-form',
     title: 'Ajouter un nouveau malade',
     maxWidth: 'max-w-lg',
     submitLabel: 'Créer le malade',
+    submitStyle: 'background-color: #3C5C37; color: #F4EFE6;',
     bodyHtml: `
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
         <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Nom *</label><input id="np-last" type="text" required value="${escapeHtml(prefill?.lastName ?? '')}" class="w-full rounded-lg border px-2.5 py-2 uppercase" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
         <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Prénom *</label><input id="np-first" type="text" required value="${escapeHtml(prefill?.firstName ?? '')}" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
+
         <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Sexe</label><select id="np-sex" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);"><option value="H">Homme</option><option value="F">Femme</option></select></div>
-        <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Âge</label><input id="np-age" type="number" value="50" class="w-full rounded-lg border px-2.5 py-2 tabular-nums" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
-        <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Statut</label><select id="np-status" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);"><option value="stable">Stable</option><option value="vigilance">Vigilance</option><option value="critique">Critique</option></select></div>
+        <div><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Âge</label><input id="np-age" type="number" min="0" placeholder="50" class="w-full rounded-lg border px-2.5 py-2 tabular-nums" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
+        <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Poids (kg)</label><input id="np-weight" type="number" min="0" step="0.1" placeholder="70" class="w-full rounded-lg border px-2.5 py-2 tabular-nums" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
+
+        <div class="col-span-2 sm:col-span-4">
+          <label class="block mb-1.5 font-semibold" style="color: var(--ink-muted);">Statut</label>
+          <input id="np-status" type="hidden" value="stable" />
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" data-action="np-set-status" data-status="stable" class="np-status-pill rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer transition-colors" style="background-color: #6F8F63; border-color: #6F8F63; color: #FCF9F3;">Stable</button>
+            <button type="button" data-action="np-set-status" data-status="vigilance" class="np-status-pill rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer transition-colors" style="background-color: var(--canvas-bg); border-color: #D4A24C; color: #92400E;">À surveiller</button>
+            <button type="button" data-action="np-set-status" data-status="critique" class="np-status-pill rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer transition-colors" style="background-color: var(--canvas-bg); border-color: #C93B3B; color: #A12F2F;">Critique</button>
+          </div>
+        </div>
+
         <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Service *</label><select id="np-service" data-room-target="np-room" class="room-srv-select w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);">${services.map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === defaultSrv.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}</select></div>
-        <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Salle / Box / Chambre *</label><select id="np-room" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);">${defaultSrv.rooms.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('')}</select></div>
+        <div class="sm:col-span-2"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Salle / Box / Chambre *</label><select id="np-room" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);">${roomOptions}</select></div>
+
+        <div class="col-span-2 sm:col-span-4"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Allergies / ATCD majeurs</label><input id="np-allergies" type="text" placeholder="Ex. : Allergie pénicilline, HTA, IRC" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
         <div class="col-span-2 sm:col-span-4"><label class="block mb-1 font-semibold" style="color: var(--ink-muted);">Diagnostic</label><input id="np-dx" type="text" value="${escapeHtml(prefill?.dx ?? '')}" placeholder="Ex. : Choc septique à point de départ pulmonaire" class="w-full rounded-lg border px-2.5 py-2" style="background-color: var(--canvas-bg); border-color: var(--card-border);" /></div>
       </div>
     `

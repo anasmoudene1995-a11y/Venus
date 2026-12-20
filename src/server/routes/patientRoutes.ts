@@ -67,6 +67,8 @@ async function handleCreatePatient(
     firstName: normalizeText(body.firstName),
     sex: body.sex === 'F' ? 'F' : 'H',
     age: body.age,
+    weightKg: body.weightKg,
+    allergies: normalizeText(body.allergies),
     status: resolvePatientStatus(body.status),
     bed: normalizeText(body.bed, service.rooms[0] ?? 'Salle 1'),
     dx: normalizeText(body.dx, 'Observation clinique en cours')

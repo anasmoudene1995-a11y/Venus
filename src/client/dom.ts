@@ -37,13 +37,14 @@ export function mountHtml(target: Element, html: string): void {
 /** Populates a select element cleanly using Option nodes and safe textContent. */
 export function setSelectOptions(
   select: HTMLSelectElement,
-  options: Array<{ value: string; label: string }>,
+  options: Array<{ value: string; label: string; disabled?: boolean }>,
   selectedValue?: string
 ): void {
   const nodes = options.map((opt) => {
     const el = select.ownerDocument.createElement('option');
     el.value = opt.value;
     el.textContent = opt.label;
+    if (opt.disabled) el.disabled = true;
     return el;
   });
   select.replaceChildren(...nodes);

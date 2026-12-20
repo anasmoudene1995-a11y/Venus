@@ -76,6 +76,8 @@ export interface PatientRecord {
   name: string;
   age: number;
   sex: SexCode;
+  weightKg?: number | null;
+  allergies?: string;
   stayDay: string;
   status: PatientStatus;
   dx: string;
@@ -299,6 +301,8 @@ export interface CreatePatientPayload {
   firstName: string;
   sex: SexCode;
   age: number;
+  weightKg?: number;
+  allergies?: string;
   status: PatientStatus;
   serviceId: string;
   bed: string;

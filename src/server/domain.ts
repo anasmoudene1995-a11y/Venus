@@ -43,6 +43,8 @@ export interface NewPatientInput {
   firstName: string;
   sex: SexCode;
   age: unknown;
+  weightKg?: unknown;
+  allergies?: string;
   status: PatientStatus;
   bed: string;
   dx: string;
@@ -50,12 +52,17 @@ export interface NewPatientInput {
 
 /** Shared base record for manual admissions; `authorName` is always session-controlled. */
 export function buildNewPatientRecord(input: NewPatientInput, service: ServiceDef, authorName: string): PatientRecord {
+  const weightNum = Number(input.weightKg);
+  const weightKg = Number.isFinite(weightNum) && weightNum > 0 ? Math.round(weightNum * 10) / 10 : null;
+  const allergies = (input.allergies ?? '').trim();
   return {
     id: `pat-${randomUUID().slice(0, 8)}`,
     bed: input.bed,
     name: `${input.lastName} ${input.firstName}`,
     age: resolveAge(input.age, 50),
     sex: input.sex,
+    weightKg,
+    ...(allergies ? { allergies } : {}),
     stayDay: 'J1',
     status: input.status,
     dx: input.dx,

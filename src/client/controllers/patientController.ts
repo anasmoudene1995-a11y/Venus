@@ -55,6 +55,29 @@ export const patientActions: Record<string, ActionHandler> = {
     clientState.nav.sidebarCollapsed = !clientState.nav.sidebarCollapsed;
     renderApp();
   },
+  'np-set-status': (target) => {
+    const status = target.dataset.status;
+    if (status !== 'stable' && status !== 'vigilance' && status !== 'critique') return;
+    const input = document.getElementById('np-status') as HTMLInputElement | null;
+    if (input) input.value = status;
+    document.querySelectorAll<HTMLElement>('.np-status-pill').forEach((btn) => {
+      const s = btn.dataset.status;
+      const active = s === status;
+      if (s === 'stable') {
+        btn.style.backgroundColor = active ? '#6F8F63' : 'var(--canvas-bg)';
+        btn.style.borderColor = '#6F8F63';
+        btn.style.color = active ? '#FCF9F3' : '#4F6A45';
+      } else if (s === 'vigilance') {
+        btn.style.backgroundColor = active ? '#D97706' : 'var(--canvas-bg)';
+        btn.style.borderColor = '#D4A24C';
+        btn.style.color = active ? '#FFFFFF' : '#92400E';
+      } else {
+        btn.style.backgroundColor = active ? '#C93B3B' : 'var(--canvas-bg)';
+        btn.style.borderColor = '#C93B3B';
+        btn.style.color = active ? '#FFFFFF' : '#A12F2F';
+      }
+    });
+  },
   'go-home': () => {
     clientState.nav.view = 'home';
     clientState.nav.searchQuery = '';
@@ -241,7 +264,15 @@ export function handleRoomServiceSelectChange(select: HTMLSelectElement): void {
   const roomTargetId = select.dataset.roomTarget;
   const roomEl = roomTargetId ? document.getElementById(roomTargetId) as HTMLSelectElement | null : null;
   if (!srv || !roomEl) return;
-  setSelectOptions(roomEl, srv.rooms.map((r) => ({ value: r, label: r })));
+  const occupied = new Set(srv.patients.map((p) => p.bed));
+  const options = srv.rooms.map((r) => ({
+    value: r,
+    label: occupied.has(r) ? `${r} (Occupé)` : r,
+    disabled: occupied.has(r)
+  }));
+  setSelectOptions(roomEl, options);
+  const firstFree = options.find((o) => !o.disabled);
+  if (firstFree) roomEl.value = firstFree.value;
 }
 
 export async function handleUpdateFilesSelected(input: HTMLInputElement): Promise<void> {
@@ -344,11 +375,18 @@ export async function handleJournalComposerSubmit(): Promise<void> {
 
 export async function handleNewPatientSubmit(): Promise<void> {
   const sourceMsgId = clientState.nav.newPatientPrefill?.sourceMsgId;
+  const ageRaw = readFieldValue('np-age').trim();
+  const age = ageRaw ? Number(ageRaw) : 50;
+  const weightRaw = readFieldValue('np-weight').trim().replace(',', '.');
+  const weightKg = weightRaw ? Number(weightRaw) : undefined;
+  const allergies = readFieldValue('np-allergies').trim();
   const res = await api.createPatient({
     lastName: readFieldValue('np-last'),
     firstName: readFieldValue('np-first'),
     sex: (readFieldValue('np-sex') === 'F' ? 'F' : 'H') as SexCode,
-    age: Number(readFieldValue('np-age')),
+    age: Number.isFinite(age) && age > 0 ? age : 50,
+    ...(Number.isFinite(weightKg) && (weightKg as number) > 0 ? { weightKg: weightKg as number } : {}),
+    ...(allergies ? { allergies } : {}),
     status: parsePatientStatus(readFieldValue('np-status')),
     serviceId: readFieldValue('np-service'),
     bed: readFieldValue('np-room'),
