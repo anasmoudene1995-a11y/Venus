@@ -79,6 +79,7 @@ export interface WhatsAppViewState {
   history: WhatsAppHistoryMessage[];
   historySearchQuery: string;
   selectedQueueId: string | null;
+  leftTab: 'queue' | 'history';
   showRawText: boolean;
   /** Uncommitted edits keyed by queue item id; canonical queue data stays untouched until validation. */
   drafts: Record<string, Partial<WhatsAppQueueItem>>;
@@ -255,6 +256,7 @@ export function createInitialClientState(): ClientState {
         queue: []
       },
       selectedQueueId: null,
+      leftTab: 'queue',
       history: [],
       historySearchQuery: '',
       showRawText: false,

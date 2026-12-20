@@ -63,11 +63,15 @@ export function renderApp(): void {
     return;
   }
 
+  const mainClasses = clientState.nav.view === 'whatsapp'
+    ? 'flex-1 p-3 md:p-4 w-full pb-8'
+    : 'flex-1 p-5 md:p-7 max-w-7xl w-full mx-auto pb-24';
+
   mountHtml(app, `
     <div class="min-h-screen flex flex-col md:flex-row">
       ${renderSidebarView()}
       <div class="flex-1 min-w-0 flex flex-col">
-        <main class="flex-1 p-5 md:p-7 max-w-7xl w-full mx-auto pb-24">${renderMainContent()}</main>
+        <main class="${mainClasses}">${renderMainContent()}</main>
       </div>
     </div>
   `);

@@ -80,6 +80,7 @@ export interface WhatsAppPatientInput {
   firstName: string;
   sex: SexCode;
   age: unknown;
+  status?: PatientStatus;
   bed: string;
   dx: string;
 }
@@ -100,7 +101,7 @@ export function buildWhatsAppPatientRecord(
     age: resolveAge(input.age, 45),
     sex: input.sex,
     stayDay: 'J1',
-    status: critAlert ? 'critique' : 'vigilance',
+    status: input.status ?? (critAlert ? 'critique' : 'vigilance'),
     dx: input.dx,
     alert: critAlert,
     time: 'À l’instant',

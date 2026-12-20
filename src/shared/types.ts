@@ -1,6 +1,6 @@
 export type PatientStatus = 'critique' | 'vigilance' | 'stable';
 export type SexCode = 'H' | 'F';
-export type LabFlag = 'normal' | 'low' | 'high' | 'critical_low' | 'critical_high';
+export type LabFlag = 'normal' | 'low' | 'high' | 'critical_low' | 'critical_high' | 'check';
 export type LabSource = 'Manuel' | 'WhatsApp';
 export type ImagingModality = 'TDM / Scanner' | 'Radiographie' | 'Échographie / ETT' | 'IRM';
 export type StaffProviderId = 'deepseek' | 'gemini' | 'openai' | 'anthropic' | 'custom';
@@ -150,6 +150,7 @@ export interface WhatsAppParsedValue {
 
 export interface WhatsAppQueueItem {
   id: string;
+  sourceMsgId?: string;
   fileType: 'PDF' | 'Image';
   filename: string;
   sender: string;
@@ -164,6 +165,7 @@ export interface WhatsAppQueueItem {
   newFirstName: string;
   newSex: SexCode;
   newAge: string;
+  newStatus?: PatientStatus;
   newServiceId: string;
   newBed: string;
   newDx: string;

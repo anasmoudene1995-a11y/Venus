@@ -202,7 +202,7 @@ function handleCopyToJournal(store: VenusStore, req: AuthenticatedRequest, res: 
 
   store.addClinicalUpdate(ctx.patient.id, {
     id: `cu-staff-${randomUUID().slice(0, 8)}`,
-    time: 'Aujourd’hui Â· Staff Médical (IA)',
+    time: 'Aujourd’hui · Staff Médical (IA)',
     author: user.name,
     authorId: user.id,
     note: msg.text,

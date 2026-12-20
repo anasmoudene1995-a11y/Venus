@@ -216,19 +216,40 @@ function renderPreviewAttachmentModal(): string {
   if (!att) return '';
   const isImage = att.mime.startsWith('image/') && Boolean(att.dataUrl);
   const isPdf = (att.kind === 'PDF' || att.mime === 'application/pdf') && Boolean(att.dataUrl);
+  const pdfToolbar = isPdf
+    ? `<div id="venus-pdf-toolbar" class="flex items-center gap-1.5 shrink-0 text-xs">
+         <span id="venus-pdf-page-indicator" class="rounded-lg border px-2 py-1 text-[11px] font-semibold tabular-nums" style="background-color: var(--canvas-bg); border-color: var(--card-border); color: var(--ink-muted);">Page — / —</span>
+         <div class="inline-flex items-center rounded-lg border overflow-hidden" style="border-color: var(--card-border); background-color: var(--canvas-bg);">
+           <button type="button" data-pdf-action="zoom-out" title="Zoom arrière" class="px-2 py-1 font-bold hover:bg-black/5 cursor-pointer">−</button>
+           <button type="button" data-pdf-action="zoom-reset" title="Réinitialiser le zoom" class="px-2 py-1 text-[11px] font-semibold tabular-nums border-x hover:bg-black/5 cursor-pointer" style="border-color: var(--card-border);"><span id="venus-pdf-zoom-label">100%</span></button>
+           <button type="button" data-pdf-action="zoom-in" title="Zoom avant" class="px-2 py-1 font-bold hover:bg-black/5 cursor-pointer">+</button>
+         </div>
+       </div>`
+    : '';
   return `
-    <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4" data-action="backdrop-close">
-      <div class="w-full max-w-4xl rounded-2xl border shadow-2xl p-5 space-y-3" style="background-color: var(--card-bg); border-color: var(--card-border);">
-        <div class="flex items-center justify-between gap-2">
-          <div class="min-w-0"><span class="rounded-md px-2 py-0.5 text-[11px] font-bold mr-2" style="background-color: #3C5C37; color: #F4EFE6;">${escapeHtml(att.kind)}</span><span class="text-sm font-bold truncate">${escapeHtml(att.name)}</span></div>
-          <button type="button" data-action="close-modal" class="rounded-lg border px-3 py-1 text-xs font-semibold cursor-pointer shrink-0" style="border-color: var(--card-border);">Fermer</button>
+    <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-3 md:p-4" data-action="backdrop-close">
+      <div class="w-full max-w-5xl rounded-2xl border shadow-2xl p-4 space-y-3" style="background-color: var(--card-bg); border-color: var(--card-border);">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0 flex items-center gap-2">
+            <span class="rounded-md px-2 py-0.5 text-[11px] font-bold shrink-0" style="background-color: #3C5C37; color: #F4EFE6;">${escapeHtml(att.kind)}</span>
+            <span class="text-sm font-bold truncate">${escapeHtml(att.name)}</span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            ${pdfToolbar}
+            <button type="button" data-action="close-modal" class="rounded-lg border px-3 py-1 text-xs font-semibold cursor-pointer shrink-0 hover:bg-black/5" style="border-color: var(--card-border);">Fermer</button>
+          </div>
         </div>
-        <div class="rounded-xl border p-2 flex items-center justify-center max-h-[78vh] overflow-auto" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
+        <div class="rounded-xl border p-2 flex items-start justify-center max-h-[80vh] overflow-auto" style="background-color: var(--canvas-bg); border-color: var(--card-border);">
           ${isImage
-            ? `<img src="${escapeHtml(att.dataUrl)}" alt="${escapeHtml(att.name)}" class="max-w-full max-h-[72vh] rounded-lg" />`
+            ? `<img src="${escapeHtml(att.dataUrl)}" alt="${escapeHtml(att.name)}" class="max-w-full max-h-[74vh] rounded-lg mx-auto" />`
             : isPdf
-              ? `<div id="venus-pdf-viewer" data-pdf-src="${escapeHtml(att.dataUrl)}" class="w-full h-[72vh] overflow-auto rounded-lg bg-white p-2 text-xs" style="color: var(--ink-muted);">Chargement du PDF…</div>`
-              : `<div class="p-8 text-center text-xs"><div class="font-bold text-sm">Document joint</div><div>${escapeHtml(att.name)}</div></div>`}
+              ? `<div id="venus-pdf-viewer" data-pdf-src="${escapeHtml(att.dataUrl)}" class="w-full h-[76vh] overflow-y-auto overflow-x-auto rounded-lg bg-slate-200/60 p-3 text-xs">
+                   <div class="h-full flex flex-col items-center justify-center gap-2" style="color: var(--ink-muted);">
+                     <div class="w-6 h-6 rounded-full border-2 border-[#3C5C37]/30 border-t-[#3C5C37] animate-spin"></div>
+                     <span>Chargement du PDF…</span>
+                   </div>
+                 </div>`
+              : `<div class="p-8 text-center text-xs mx-auto"><div class="font-bold text-sm">Document joint</div><div>${escapeHtml(att.name)}</div></div>`}
         </div>
       </div>
     </div>

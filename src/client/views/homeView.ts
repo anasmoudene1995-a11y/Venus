@@ -1,4 +1,4 @@
-﻿import type { AlertItem } from '../../shared/types.js';
+import type { AlertItem } from '../../shared/types.js';
 import { escapeHtml, statusLabel, statusPillClasses } from '../dom.js';
 import { allPatientsFlat, clientState } from '../state.js';
 

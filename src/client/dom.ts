@@ -73,12 +73,15 @@ export function statusPillClasses(status: PatientStatus): string {
 
 export function flagBadgeHtml(flag: LabFlag): string {
   if (flag === 'critical_high' || flag === 'critical_low') {
-    return `<span class="rounded px-1.5 py-0.5 text-xs font-bold text-white" style="background-color:#C93B3B;">${flag === 'critical_high' ? 'CRITIQUE ↑↑' : 'CRITIQUE ↓↓'}</span>`;
+    return `<span class="rounded px-1.5 py-0.5 text-xs font-bold text-white whitespace-nowrap" style="background-color:#C93B3B;">${flag === 'critical_high' ? 'CRITIQUE ↑↑' : 'CRITIQUE ↓↓'}</span>`;
   }
   if (flag === 'high' || flag === 'low') {
-    return `<span class="rounded px-1.5 py-0.5 text-xs font-semibold bg-amber-500/20 text-amber-900">${flag === 'high' ? 'Haut ↑' : 'Bas ↓'}</span>`;
+    return `<span class="rounded px-1.5 py-0.5 text-xs font-semibold bg-amber-500/20 text-amber-900 whitespace-nowrap">${flag === 'high' ? 'Haut ↑' : 'Bas ↓'}</span>`;
   }
-  return `<span class="rounded px-1.5 py-0.5 text-xs font-medium" style="background-color: var(--card-subtle); color: var(--ink-muted);">Normal</span>`;
+  if (flag === 'check') {
+    return `<span class="rounded px-1.5 py-0.5 text-xs font-semibold bg-slate-500/15 text-slate-700 whitespace-nowrap border" style="border-color: var(--card-border);">À vérifier</span>`;
+  }
+  return `<span class="rounded px-1.5 py-0.5 text-xs font-medium whitespace-nowrap" style="background-color: var(--card-subtle); color: var(--ink-muted);">Normal</span>`;
 }
 
 export function renderBackHomeButton(): string {

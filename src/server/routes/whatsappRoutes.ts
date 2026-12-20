@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Response } from 'express';
-import { buildWhatsAppLab, buildWhatsAppPatientRecord, criticalAlertFromValues } from '../domain.js';
+import { buildWhatsAppLab, buildWhatsAppPatientRecord, criticalAlertFromValues, resolvePatientStatus } from '../domain.js';
 import type {
   PatientRecord,
   ServiceDef,
@@ -62,6 +62,10 @@ function buildPatientFromWhatsAppItem(
   const chosenSex: SexCode = (body.newSex ?? item.newSex) === 'F' ? 'F' : 'H';
   const bed = normalizeText(body.newBed ?? item.newBed, srv.rooms[0] ?? 'Salle 1');
   const dx = normalizeText(body.newDx ?? item.newDx, 'Admission via bilan WhatsApp');
+  const rawStatus = body.newStatus ?? item.newStatus;
+  const status = rawStatus === 'critique' || rawStatus === 'vigilance' || rawStatus === 'stable'
+    ? resolvePatientStatus(rawStatus)
+    : undefined;
 
   const patient = buildWhatsAppPatientRecord(
     item,
@@ -70,6 +74,7 @@ function buildPatientFromWhatsAppItem(
       firstName: first,
       sex: chosenSex,
       age: body.newAge ?? item.newAge,
+      ...(status ? { status } : {}),
       bed,
       dx
     },
@@ -200,6 +205,26 @@ async function handleGetMedia(req: AuthenticatedRequest, res: Response, bridge?:
   const media = await bridge.downloadHistoryMedia(msgId);
   if (!media) {
     res.status(404).send('Fichier WhatsApp indisponible ou expiré sur le serveur. Cliquez sur « Synchroniser tout l’historique » puis réessayez.');
+    return;
+  }
+  const isJson = req.query.format === 'json';
+  const isRaw = req.query.raw === '1' || req.query.raw === 'true';
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store');
+  if (isJson) {
+    // Return base64 JSON so download managers (IDM) never see application/pdf or Content-Disposition.
+    res.removeHeader('Content-Disposition');
+    res.json({
+      filename: media.filename,
+      base64: media.buffer.toString('base64')
+    });
+    return;
+  }
+  if (isRaw) {
+    // Generic binary stream without .pdf extension prevents download managers (e.g. IDM) from intercepting.
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', 'inline');
+    res.send(media.buffer);
     return;
   }
   const safeFile = media.filename.replace(/["\r\n]/g, '_');

@@ -161,7 +161,7 @@ function handleCreateUpdate(store: VenusStore, req: AuthenticatedRequest, res: R
 
   const entry = {
     id: `cu-${randomUUID().slice(0, 8)}`,
-    time: 'Aujourd’hui Â· À l’instant',
+    time: 'Aujourd’hui · À l’instant',
     author: user.name,
     authorId: user.id,
     note: note || 'Document(s) clinique(s) joint(s).',
@@ -223,7 +223,7 @@ function handleEditUpdate(store: VenusStore, req: AuthenticatedRequest, res: Res
     target.note = note || 'Document(s) clinique(s) joint(s).';
     target.noteHtml = typeof body.noteHtml === 'string' && body.noteHtml ? sanitizeHtmlFallback(body.noteHtml) : undefined;
     target.attachments = attachments;
-    if (!target.time.includes('modifié')) target.time = `${target.time} Â· modifié`;
+    if (!target.time.includes('modifié')) target.time = `${target.time} · modifié`;
     if (ctx.patient.clinicalUpdates[0]?.id === target.id) {
       ctx.patient.updateNote = target.note;
       ctx.patient.time = target.time;

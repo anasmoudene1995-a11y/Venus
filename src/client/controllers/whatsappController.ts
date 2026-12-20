@@ -1,4 +1,6 @@
-import type { SexCode, WhatsAppQueueItem } from '../../shared/types.js';
+import type { PatientStatus, SexCode, WhatsAppQueueItem } from '../../shared/types.js';
+import { getValueFlagForUnit } from '../../shared/labParams.js';
+import { isExcludedDoctorOrHeader } from '../../shared/patientName.js';
 import { api } from '../api.js';
 import { escapeHtml } from '../dom.js';
 import { clientState, getDisplayQueueItem, type ActionHandler } from '../state.js';
@@ -27,17 +29,31 @@ function readDraftPatch(item: WhatsAppQueueItem): Partial<WhatsAppQueueItem> {
   const patch: Partial<WhatsAppQueueItem> = {};
   if (typeof document === 'undefined') return patch;
   patch.values = item.values.map((v, idx) => {
-    const inp = document.querySelector<HTMLInputElement>(`input[data-wa-val-idx="${idx}"]`);
-    return { ...v, value: inp ? inp.value : v.value };
+    const nameInp = document.querySelector<HTMLInputElement>(`input[data-wa-name-idx="${idx}"]`);
+    const valInp = document.querySelector<HTMLInputElement>(`input[data-wa-val-idx="${idx}"]`);
+    const unitInp = document.querySelector<HTMLInputElement>(`input[data-wa-unit-idx="${idx}"]`);
+    const name = nameInp ? nameInp.value : v.name;
+    const value = valInp ? valInp.value : v.value;
+    const unit = unitInp ? unitInp.value : v.unit;
+    const flag = getValueFlagForUnit(v.code, value, unit);
+    return { ...v, name, value, unit, flag };
   });
   if (item.createNewMode) {
     const fields: Record<string, unknown> = {};
     for (const [id, key] of WHATSAPP_NEW_TEXT_FIELDS) {
       const val = readElementValue(id);
-      if (val !== undefined) fields[key] = val;
+      if (val === undefined) continue;
+      if (key === 'newAge' && val.trim() !== '') {
+        const parsedAge = Number(val);
+        fields[key] = Number.isFinite(parsedAge) && parsedAge < 0 ? '0' : val;
+      } else {
+        fields[key] = val;
+      }
     }
     const sex = readElementValue('wa-new-sex');
     if (sex === 'H' || sex === 'F') fields.newSex = sex;
+    const status = readElementValue('wa-new-status');
+    if (status === 'stable' || status === 'vigilance' || status === 'critique') fields.newStatus = status;
     Object.assign(patch, fields);
   }
   return patch;
@@ -109,6 +125,63 @@ function parsePatientNameFromFile(filename: string, fallbackText: string): { las
   };
 }
 
+async function openWhatsAppMediaPreview(msgId: string, filename: string, fileType: 'PDF' | 'Image'): Promise<void> {
+  if (fileType === 'PDF') {
+    // Pass the base64 JSON endpoint directly to pdfjs-dist (fetch JSON -> atob -> Uint8Array -> canvas).
+    // Never exposes application/pdf or Content-Disposition, so IDM cannot intercept it.
+    clientState.clinical.previewAttachment = {
+      id: msgId,
+      name: filename || 'Document PDF',
+      kind: 'PDF',
+      mime: 'application/pdf',
+      dataUrl: `/api/whatsapp/media/${encodeURIComponent(msgId)}?format=json`
+    };
+    clientState.ui.modal = 'preview_attachment';
+    renderApp();
+    return;
+  }
+
+  const mediaHref = `/api/whatsapp/media/${encodeURIComponent(msgId)}?raw=1`;
+  try {
+    const res = await fetch(mediaHref, { credentials: 'same-origin' });
+    if (!res.ok) throw new Error('media_fetch_failed');
+    const rawBlob = await res.blob();
+    const mime = rawBlob.type && rawBlob.type !== 'application/octet-stream'
+      ? rawBlob.type
+      : 'image/jpeg';
+    const blob = new Blob([rawBlob], { type: mime });
+    const dataUrl = URL.createObjectURL(blob);
+    clientState.clinical.previewAttachment = {
+      id: msgId,
+      name: filename || 'Image',
+      kind: 'IMG',
+      mime,
+      dataUrl
+    };
+    clientState.ui.modal = 'preview_attachment';
+    renderApp();
+  } catch {
+    showToast('Impossible d’ouvrir le document dans Venus.');
+  }
+}
+
+function findQueueSourceMsgId(item: WhatsAppQueueItem): string | null {
+  if (item.sourceMsgId) return item.sourceMsgId;
+  const byPrefix = clientState.whatsapp.history.find((m) =>
+    item.id.startsWith('wa-ext-') && m.id.startsWith(item.id.slice('wa-ext-'.length))
+  );
+  if (byPrefix) return byPrefix.id;
+  const byFilename = clientState.whatsapp.history.find((m) => m.filename && m.filename === item.filename);
+  return byFilename?.id ?? null;
+}
+
+function resolveDisplayNamesForItem(item: WhatsAppQueueItem): { lastName: string; firstName: string } {
+  if (isExcludedDoctorOrHeader(item.newLastName) || isExcludedDoctorOrHeader(item.newFirstName)) {
+    return parsePatientNameFromFile(item.filename, '');
+  }
+  return { lastName: item.newLastName, firstName: item.newFirstName };
+}
+
 export function handleWhatsAppHistorySearch(input: HTMLInputElement): void {
   clientState.whatsapp.historySearchQuery = input.value;
   renderApp();
@@ -163,28 +236,29 @@ export const whatsappActions: Record<string, ActionHandler> = {
     const msgId = target.dataset.msgId;
     const msg = clientState.whatsapp.history.find((m) => m.id === msgId);
     if (!msg) return;
-    const mediaHref = `/api/whatsapp/media/${encodeURIComponent(msg.id)}`;
-    try {
-      const res = await fetch(mediaHref, { credentials: 'same-origin' });
-      if (!res.ok) throw new Error('media_fetch_failed');
-      const rawBlob = await res.blob();
-      const mime = rawBlob.type && rawBlob.type !== 'application/octet-stream'
-        ? rawBlob.type
-        : (msg.fileType === 'PDF' ? 'application/pdf' : 'image/jpeg');
-      const blob = new Blob([rawBlob], { type: mime });
-      const dataUrl = URL.createObjectURL(blob);
-      clientState.clinical.previewAttachment = {
-        id: msg.id,
-        name: msg.filename || (msg.fileType === 'PDF' ? 'Document PDF' : 'Image'),
-        kind: msg.fileType === 'PDF' ? 'PDF' : 'IMG',
-        mime,
-        dataUrl
-      };
-      clientState.ui.modal = 'preview_attachment';
-      renderApp();
-    } catch {
-      showToast('Impossible d’ouvrir le document dans Venus.');
+    await openWhatsAppMediaPreview(msg.id, msg.filename, msg.fileType === 'PDF' ? 'PDF' : 'Image');
+  },
+  'wa-preview-queue-media': async (target) => {
+    const qId = target.dataset.queueId;
+    const item = getDisplayQueueItem(qId);
+    if (!item) return;
+    const msgId = findQueueSourceMsgId(item);
+    if (!msgId) {
+      showToast('Aperçu indisponible : aucun fichier WhatsApp source associé à ce bilan.');
+      return;
     }
+    await openWhatsAppMediaPreview(msgId, item.filename, item.fileType);
+  },
+  'wa-set-new-status': (target) => {
+    const item = getCurrentQueueItem();
+    const raw = target.dataset.status;
+    if (!item || (raw !== 'stable' && raw !== 'vigilance' && raw !== 'critique')) return;
+    syncDraftWhatsAppInputs(item);
+    clientState.whatsapp.drafts[item.id] = {
+      ...(clientState.whatsapp.drafts[item.id] ?? {}),
+      newStatus: raw as PatientStatus
+    };
+    renderApp();
   },
   'wa-extract-msg': async (target) => {
     const msgId = target.dataset.msgId;
@@ -193,6 +267,7 @@ export const whatsappActions: Record<string, ActionHandler> = {
     const res = await api.extractWhatsAppMessage(msgId);
     clientState.whatsapp.data = res.whatsapp;
     clientState.whatsapp.selectedQueueId = res.item.id;
+    clientState.whatsapp.leftTab = 'queue';
     await loadWhatsAppHistory();
     await refreshWorkspace();
     const via = res.method === 'ai' ? 'OCR IA' : 'PDF';
@@ -260,6 +335,48 @@ export const whatsappActions: Record<string, ActionHandler> = {
   'wa-select-queue': (target) => {
     clientState.whatsapp.selectedQueueId = target.dataset.queueId ?? null;
     clientState.whatsapp.showRawText = false;
+    clientState.whatsapp.leftTab = 'queue';
+    renderApp();
+  },
+  'wa-set-left-tab': (target) => {
+    const tab = target.dataset.tab;
+    if (tab !== 'queue' && tab !== 'history') return;
+    clientState.whatsapp.leftTab = tab;
+    renderApp();
+  },
+  'wa-add-param': () => {
+    const item = getCurrentQueueItem();
+    if (!item) return;
+    syncDraftWhatsAppInputs(item);
+    const updated = getCurrentQueueItem();
+    if (!updated) return;
+    clientState.whatsapp.drafts[item.id] = {
+      ...(clientState.whatsapp.drafts[item.id] ?? {}),
+      values: [
+        ...updated.values,
+        {
+          code: `custom_${Date.now()}`,
+          name: '',
+          value: '',
+          unit: '',
+          flag: 'check',
+          converted: false
+        }
+      ]
+    };
+    renderApp();
+  },
+  'wa-remove-param': (target) => {
+    const item = getCurrentQueueItem();
+    const idx = Number(target.dataset.paramIdx);
+    if (!item || !Number.isInteger(idx) || idx < 0) return;
+    syncDraftWhatsAppInputs(item);
+    const updated = getCurrentQueueItem();
+    if (!updated) return;
+    clientState.whatsapp.drafts[item.id] = {
+      ...(clientState.whatsapp.drafts[item.id] ?? {}),
+      values: updated.values.filter((_, i) => i !== idx)
+    };
     renderApp();
   },
   'wa-toggle-raw': () => {
@@ -283,13 +400,17 @@ export const whatsappActions: Record<string, ActionHandler> = {
     syncDraftWhatsAppInputs(getDisplayQueueItem(qId) ?? undefined);
     const item = getDisplayQueueItem(qId);
     if (!item) return;
+    const safeNames = resolveDisplayNamesForItem(item);
+    const rawAgeNum = Number(item.newAge);
+    const safeAge = item.newAge.trim() !== '' && Number.isFinite(rawAgeNum) && rawAgeNum < 0 ? '0' : item.newAge;
     const res = await api.validateWhatsAppItem(qId, {
       createNewMode: item.createNewMode,
       matchedPatientId: item.matchedPatientId,
-      newLastName: item.newLastName,
-      newFirstName: item.newFirstName,
+      newLastName: safeNames.lastName,
+      newFirstName: safeNames.firstName,
       newSex: (item.newSex === 'F' ? 'F' : 'H') as SexCode,
-      newAge: item.newAge,
+      newAge: safeAge,
+      ...(item.newStatus ? { newStatus: item.newStatus } : {}),
       newServiceId: item.newServiceId,
       newBed: item.newBed,
       newDx: item.newDx,
@@ -343,10 +464,12 @@ export function handleWhatsAppServiceChange(select: HTMLSelectElement): void {
   if (!item) return;
   syncDraftWhatsAppInputs(item);
   const srv = clientState.workspace.services.find((s) => s.id === select.value);
+  const occupied = new Set((srv?.patients ?? []).map((p) => p.bed));
+  const firstFree = srv?.rooms.find((r) => !occupied.has(r)) ?? srv?.rooms[0];
   clientState.whatsapp.drafts[item.id] = {
     ...(clientState.whatsapp.drafts[item.id] ?? {}),
     newServiceId: select.value,
-    ...(srv?.rooms[0] ? { newBed: srv.rooms[0] } : {})
+    ...(firstFree ? { newBed: firstFree } : {})
   };
   renderApp();
 }

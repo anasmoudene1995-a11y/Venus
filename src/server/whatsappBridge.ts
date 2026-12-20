@@ -18,6 +18,7 @@ import type {
   WhatsAppQueueItem,
   WhatsAppState
 } from '../shared/types.js';
+import { detectSexFromLabText, extractPatientNameFromLabText } from '../shared/patientName.js';
 import { formatCurrentTimestamp } from './http.js';
 import { buildWhatsAppLab, criticalAlertFromValues } from './domain.js';
 import { parseLabReportText } from './labParser.js';
@@ -71,17 +72,6 @@ function formatUnixTimestamp(tsSeconds: number): string {
   return `${dd}/${mm} ${hh}h${min}`;
 }
 
-function cleanNameFromFilename(filename: string): string {
-  const withoutExt = filename.replace(/\.[^.]+$/, '');
-  const cleaned = withoutExt
-    .replace(/[_-]+/g, ' ')
-    .replace(/\b\d{4,}\b/g, ' ')
-    .replace(/\s+\d+$/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return cleaned.slice(0, 48) || 'Patient à identifier';
-}
-
 function extractMessageContent(msg: WAMessage): {
   rawText: string;
   displayText: string;
@@ -120,20 +110,35 @@ function detectPatientMatch(
   store: VenusStore,
   rawText: string,
   filename: string
-): { serviceId: string; patientId: string; detectedName: string } {
-  const searchable = `${rawText} ${filename}`.toLowerCase();
+): { serviceId: string; patientId: string; detectedName: string; lastName: string; firstName: string; sex: 'H' | 'F' } {
+  const doctorTokens = store.listSafeUsers().map((u) => u.name);
+  const extracted = extractPatientNameFromLabText(rawText, filename, doctorTokens);
+  const detectedSex = detectSexFromLabText(rawText, extracted.firstName, doctorTokens);
+  const searchable = `${extracted.detectedName} ${filename}`.toLowerCase();
   for (const srv of store.getServices()) {
     for (const p of srv.patients) {
       const last = p.name.split(' ')[0]?.toLowerCase() ?? '';
       if (last.length >= 3 && searchable.includes(last)) {
-        return { serviceId: srv.id, patientId: p.id, detectedName: p.name };
+        const [pLast = '', ...pFirst] = p.name.split(' ');
+        return {
+          serviceId: srv.id,
+          patientId: p.id,
+          detectedName: p.name,
+          lastName: pLast.toUpperCase(),
+          firstName: pFirst.join(' '),
+          sex: p.sex
+        };
       }
     }
   }
-  const fallbackName = rawText
-    ? (rawText.split('\n')[0]?.trim().slice(0, 48) || 'Patient à identifier')
-    : cleanNameFromFilename(filename);
-  return { serviceId: 'reanimation', patientId: '', detectedName: fallbackName };
+  return {
+    serviceId: 'reanimation',
+    patientId: '',
+    detectedName: extracted.detectedName,
+    lastName: extracted.lastName,
+    firstName: extracted.firstName,
+    sex: detectedSex
+  };
 }
 
 export class WhatsAppBridge {
@@ -355,10 +360,10 @@ export class WhatsAppBridge {
       checked: true
     };
     const match = detectPatientMatch(this.store, extracted.extractedText, entry.filename || media.filename);
-    const [last = 'INCONNU', ...firstParts] = match.detectedName.split(' ');
     const itemId = `wa-ext-${msgId.slice(0, 12)}`;
     const item: WhatsAppQueueItem = {
       id: itemId,
+      sourceMsgId: msgId,
       fileType: entry.fileType === 'PDF' || media.mime === 'application/pdf' ? 'PDF' : 'Image',
       filename: entry.filename || media.filename,
       sender: `${disc.name} · ${entry.sender}`,
@@ -369,10 +374,11 @@ export class WhatsAppBridge {
       matchedServiceId: match.serviceId,
       matchedPatientId: match.patientId,
       createNewMode: !match.patientId,
-      newLastName: last.toUpperCase(),
-      newFirstName: firstParts.join(' '),
-      newSex: 'H',
+      newLastName: match.lastName,
+      newFirstName: match.firstName,
+      newSex: match.sex,
       newAge: '',
+      newStatus: 'stable',
       newServiceId: match.serviceId || 'reanimation',
       newBed: 'Box 1',
       newDx: '',
@@ -710,10 +716,10 @@ export class WhatsAppBridge {
     if (onlyWithLabs && parsedValues.length === 0) return null;
 
     const match = detectPatientMatch(this.store, rawText, filename);
-    const [last = 'INCONNU', ...firstParts] = match.detectedName.split(' ');
     const prefix = onlyWithLabs ? 'wa-hist-' : 'wa-live-';
     return {
       id: `${prefix}${msgId.slice(0, 12)}`,
+      sourceMsgId: msgId,
       fileType: fileType === 'Texte' ? 'Image' : fileType,
       filename: filename || `Message_${msgId.slice(0, 6)}.txt`,
       sender: `${disc.name}${msg.pushName ? ` · ${msg.pushName}` : ''}`,
@@ -724,10 +730,11 @@ export class WhatsAppBridge {
       matchedServiceId: match.serviceId,
       matchedPatientId: match.patientId,
       createNewMode: !match.patientId,
-      newLastName: last.toUpperCase(),
-      newFirstName: firstParts.join(' '),
-      newSex: 'H',
+      newLastName: match.lastName,
+      newFirstName: match.firstName,
+      newSex: match.sex,
       newAge: '',
+      newStatus: 'stable',
       newServiceId: match.serviceId || 'reanimation',
       newBed: 'Box 1',
       newDx: '',
