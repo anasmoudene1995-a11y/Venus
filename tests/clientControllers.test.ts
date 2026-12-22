@@ -33,6 +33,8 @@ type FakeElement = {
   selectionEnd?: number;
   focus: () => void;
   setSelectionRange: (start: number, end: number) => void;
+  getAttribute: (name: string) => string | null;
+  setAttribute: (name: string, value: string) => void;
   querySelectorAll: () => [];
   closest: () => null;
   replaceChildren: (...nodes: unknown[]) => void;
@@ -40,6 +42,7 @@ type FakeElement = {
 };
 
 function createFakeElement(id = ''): FakeElement {
+  const attrs = new Map<string, string>();
   const el: FakeElement = {
     id,
     value: '',
@@ -54,6 +57,8 @@ function createFakeElement(id = ''): FakeElement {
       this.selectionStart = start;
       this.selectionEnd = end;
     },
+    getAttribute: (name: string) => attrs.get(name) ?? null,
+    setAttribute: (name: string, value: string) => { attrs.set(name, value); },
     querySelectorAll: () => [],
     closest: () => null,
     replaceChildren: (..._nodes: unknown[]) => {}

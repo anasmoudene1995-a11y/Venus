@@ -43,7 +43,7 @@ test('client DOM helpers format badges, escape HTML, and sanitize fragments safe
   assert.equal(escapeHtml('<script>"ok"&'), '&lt;script&gt;&quot;ok&quot;&amp;');
   assert.equal(formatStaffRichMessage('**Urgent** <tag>'), '<strong class="font-bold">Urgent</strong> &lt;tag&gt;');
   assert.equal(statusLabel('critique'), 'Critique');
-  assert.equal(statusDotHtml('stable').includes('bg-emerald-400'), true);
+  assert.equal(statusDotHtml('stable').includes('bg-emerald-500'), true);
   assert.equal(statusPillClasses('vigilance').includes('amber'), true);
   assert.equal(flagBadgeHtml('critical_high').includes('CRITIQUE'), true);
   assert.equal(renderBackHomeButton().includes('Retour à l’accueil'), true);
@@ -92,7 +92,8 @@ test('client views render login, home, sidebar, service, patient, whatsapp, staf
   clientState.whatsapp.data.waStep = 'ready';
   assert.equal(renderWhatsAppView().includes('Valider et ajouter au dossier'), true);
 
-  assert.equal(renderStaffView().includes('Configurer votre clé API'), true);
+  assert.equal(renderStaffView().includes('staff-setup-form'), true);
+  assert.equal(renderStaffView().includes('Clé API'), true);
   clientState.staff.config.configured = true;
   clientState.staff.config.hasApiKey = true;
   assert.equal(renderStaffView().includes('Modifier l’agent'), true);
